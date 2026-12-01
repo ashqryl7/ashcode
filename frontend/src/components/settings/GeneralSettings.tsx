@@ -321,18 +321,18 @@ export function GeneralSettings() {
           </div>
         </div>
 
-        {/* Custom Background Image / GIF */}
+        {/* Custom Background Picture */}
         <div className="space-y-3 border-t border-border pt-4">
           <div className="flex items-center gap-2">
             <ImageIcon className="h-4 w-4 text-primary" />
-            <Label htmlFor="bgImageInput">Background Image or Animated GIF</Label>
+            <Label htmlFor="bgImageInput">Background Picture</Label>
           </div>
           <div className="flex flex-col sm:flex-row gap-2">
             <Input
               id="bgImageInput"
               value={bgInput}
               onChange={(e) => setBgInput(e.target.value)}
-              placeholder="Paste .gif, .png, .jpg, or .webp URL…"
+              placeholder="Paste image URL (.png, .jpg, .webp)…"
               className="flex-1"
             />
             <div className="flex items-center gap-2">
@@ -359,10 +359,10 @@ export function GeneralSettings() {
               )}
               <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-accent transition-colors">
                 <Upload className="h-3.5 w-3.5" />
-                {uploadingBg ? 'Uploading…' : 'Upload GIF/Img'}
+                {uploadingBg ? 'Uploading…' : 'Upload Picture'}
                 <input
                   type="file"
-                  accept="image/*,.gif"
+                  accept="image/png,image/jpeg,image/webp"
                   onChange={handleBgFileUpload}
                   className="sr-only"
                 />

@@ -7,7 +7,7 @@ use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::{delete, get, patch, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use rand::RngCore;
@@ -1466,14 +1466,14 @@ async fn upload_background(
     mut multipart: Multipart,
 ) -> AppResult<Json<Value>> {
     let mut file_bytes: Option<Vec<u8>> = None;
-    let mut ext = "gif".to_string();
+    let mut ext = "jpg".to_string();
 
     while let Ok(Some(field)) = multipart.next_field().await {
         if field.name() == Some("file") {
             if let Some(fname) = field.file_name() {
                 if let Some((_, e)) = fname.rsplit_once('.') {
                     let clean = e.to_ascii_lowercase();
-                    if matches!(clean.as_str(), "gif" | "png" | "jpg" | "jpeg" | "webp") {
+                    if matches!(clean.as_str(), "png" | "jpg" | "jpeg" | "webp") {
                         ext = clean;
                     }
                 }
