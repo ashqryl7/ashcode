@@ -83,6 +83,7 @@ pub struct OpenCodeSupervisor {
     http: Client,
     child: Mutex<Option<Child>>,
     status: RwLock<SupervisorStatus>,
+    shutting_down: AtomicBool,
 }
 
 impl OpenCodeSupervisor {
@@ -108,6 +109,7 @@ impl OpenCodeSupervisor {
             http,
             child: Mutex::new(None),
             status: RwLock::new(status),
+            shutting_down: AtomicBool::new(false),
         }
     }
 
@@ -139,7 +141,13 @@ impl OpenCodeSupervisor {
         let sup = Arc::clone(self);
         tokio::spawn(async move {
             loop {
+                if sup.shutting_down.load(Ordering::Relaxed) {
+                    break;
+                }
                 let healthy = sup.check_health().await;
+                if sup.shutting_down.load(Ordering::Relaxed) {
+                    break;
+                }
                 {
                     let mut st = sup.status.write().await;
                     st.healthy = healthy;
@@ -154,13 +162,21 @@ impl OpenCodeSupervisor {
                     st.updated_at = Utc::now().to_rfc3339();
                 }
 
-                if !healthy && sup.config.opencode_manage_process {
+                if !healthy && sup.config.opencode_manage_process && !sup.shutting_down.load(Ordering::Relaxed) {
                     let _ = sup.spawn_opencode().await;
                 }
 
                 tokio::time::sleep(Duration::from_secs(10)).await;
             }
         });
+    }
+
+    pub async fn stop(&self) {
+        self.shutting_down.store(true, Ordering::SeqCst);
+        let mut guard = self.child.lock().await;
+        if let Some(mut child) = guard.take() {
+            let _ = child.kill().await;
+        }
     }
 
     pub async fn restart(&self) -> anyhow::Result<()> {

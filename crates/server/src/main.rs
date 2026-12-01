@@ -164,16 +164,37 @@ async fn main() -> anyhow::Result<()> {
         ))
         .layer(cors)
         .layer(TraceLayer::new_for_http())
-        .with_state(state);
+        .with_state(state.clone());
 
     let addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;
     tracing::info!("OpenCode Manager (Rust) listening on http://{addr}");
 
-    let listener = tokio::net::TcpListener::bind(addr).await?;
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
+    let mut graceful_rx = shutdown_rx.clone();
+    tokio::spawn(async move {
+        shutdown_signal().await;
+        let _ = shutdown_tx.send(true);
+    });
 
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+        let _ = graceful_rx.changed().await;
+    });
+
+    tokio::select! {
+        res = server => {
+            res?;
+        }
+        _ = async {
+            let _ = shutdown_rx.changed().await;
+            // Give normal HTTP requests a brief grace window, then force-exit open SSE/WS streams.
+            tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+        } => {
+            tracing::info!("Graceful shutdown window elapsed; stopping supervisor");
+        }
+    }
+
+    state.supervisor.stop().await;
     Ok(())
 }
 

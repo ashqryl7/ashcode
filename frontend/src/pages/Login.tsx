@@ -4,7 +4,6 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useAuth } from '@/hooks/useAuth'
-import { useTheme } from '@/hooks/useTheme'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -22,7 +21,6 @@ type LoginFormData = z.infer<typeof loginSchema>
 export function Login() {
   const { signInWithEmail, signInWithProvider, signInWithPasskey } = useAuth()
   const { config } = useLoaderData() as { config: AuthConfig }
-  const theme = useTheme()
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isPasskeyLoading, setIsPasskeyLoading] = useState(false)
@@ -82,13 +80,14 @@ export function Login() {
   return (
     <div className="h-full overflow-y-auto bg-gradient-to-br from-background via-background to-background p-4">
       <div className="ocm-card-enter mx-auto flex min-h-full w-full max-w-sm flex-col justify-center space-y-6">
-        <div className="flex flex-col items-center space-y-2">
+        <div className="flex flex-col items-center space-y-2.5">
           <img 
-            src={theme === 'light' ? "/opencode-wordmark-light.svg" : "/opencode-wordmark-dark.svg"} 
-            alt="OpenCode Manager"
-            className="h-8 w-auto"
+            src="/icons/icon-192x192.png"
+            alt="AshCode"
+            className="h-14 w-14 rounded-2xl shadow-md"
           />
-          <p className="text-xs text-muted-foreground">Sign in to your OpenCode workspace</p>
+          <span className="text-xl font-semibold tracking-tight text-foreground">AshCode</span>
+          <p className="text-xs text-muted-foreground">Sign in to your AshCode workspace</p>
         </div>
 
         <div className="rounded-xl border border-border bg-card p-6 space-y-4 shadow-sm">

@@ -3,7 +3,6 @@ import { Button } from "@/components/ui/button";
 import { BackButton } from "@/components/ui/back-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { useSettingsDialog } from "@/hooks/useSettingsDialog";
-import { useTheme } from "@/hooks/useTheme";
 import { EditSessionTitleDialog } from "@/components/session/EditSessionTitleDialog";
 import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
@@ -37,16 +36,19 @@ interface HeaderTitleProps {
 }
 
 function HeaderTitle({ children, logo, className }: HeaderTitleProps) {
-  const theme = useTheme();
-
   return (
     <div className={cn("flex min-w-0 items-center gap-2", className)}>
       {logo && typeof children === "string" && children === "OpenCode" ? (
-        <img 
-          src={theme === 'light' ? "/opencode-wordmark-light.svg" : "/opencode-wordmark-dark.svg"} 
-          alt="OpenCode Manager"
-          className="ml-2 h-6 w-auto sm:ml-0 sm:h-8"
-        />
+        <div className="ml-2 flex items-center gap-2.5 sm:ml-0">
+          <img
+            src="/icons/icon-192x192.png"
+            alt="AshCode"
+            className="h-7 w-7 rounded-lg shadow-sm sm:h-8 sm:w-8"
+          />
+          <span className="text-lg font-semibold tracking-tight text-foreground sm:text-xl">
+            AshCode
+          </span>
+        </div>
       ) : (
         <h1 className="text-xl font-semibold bg-gradient-to-r from-foreground to-muted-foreground bg-clip-text text-transparent truncate">
           {children}
