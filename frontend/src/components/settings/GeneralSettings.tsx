@@ -1,16 +1,47 @@
+import { useState } from 'react'
 import { useSettings } from '@/hooks/useSettings'
 import { useVersionCheck } from '@/hooks/useVersionCheck'
 import { MANAGER_COLOR_THEME_ID, OPENCODE_THEMES, isColorThemeId } from '@opencode-manager/shared/themes'
-import { Loader2 } from 'lucide-react'
+import { Loader2, Image as ImageIcon, Palette, RotateCcw, Upload } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { SessionAutomationSettings } from './SessionAutomationSettings'
 import { WalkthroughSettings } from './WalkthroughSettings'
+import {
+  ACCENT_PRESETS,
+  DEFAULT_CUSTOM_APPEARANCE,
+  loadCustomAppearance,
+  saveCustomAppearance,
+  type CustomAppearance,
+} from '@/lib/theme/customAppearance'
 
 export function GeneralSettings() {
   const { preferences, isLoading, updateSettings, isUpdating } = useSettings()
   const { data: versionInfo, isLoading: isVersionLoading } = useVersionCheck()
+  const [customApp, setCustomApp] = useState<CustomAppearance>(() => loadCustomAppearance())
+  const [bgInput, setBgInput] = useState<string>(() => loadCustomAppearance().backgroundImage ?? '')
+
+  const updateCustomApp = (patch: Partial<CustomAppearance>) => {
+    const next = { ...customApp, ...patch }
+    setCustomApp(next)
+    saveCustomAppearance(next)
+  }
+
+  const handleBgFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setBgInput(reader.result)
+        updateCustomApp({ backgroundImage: reader.result })
+      }
+    }
+    reader.readAsDataURL(file)
+  }
 
   if (isLoading) {
     return (
@@ -139,7 +170,7 @@ export function GeneralSettings() {
               </div>
               <Switch
                 id="showReasoning"
-                checked={preferences?.showReasoning ?? false}
+                checked={preferences?.showReasoning ?? true}
                 onCheckedChange={(checked) => updateSettings({ showReasoning: checked })}
               />
             </div>
@@ -195,6 +226,140 @@ export function GeneralSettings() {
           <span>Saving...</span>
         </div>
       )}
+
+      {/* Theme & Background Studio */}
+      <section className="rounded-xl border border-border bg-card p-5 space-y-5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Palette className="h-4 w-4 text-primary" />
+            <h3 className="text-sm font-semibold text-foreground">Theme &amp; Background Studio</h3>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setBgInput('')
+              setCustomApp(DEFAULT_CUSTOM_APPEARANCE)
+              saveCustomAppearance(DEFAULT_CUSTOM_APPEARANCE)
+            }}
+            className="h-7 gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset
+          </Button>
+        </div>
+
+        {/* Custom Accent Color */}
+        <div className="space-y-2.5">
+          <Label>Custom Accent Color</Label>
+          <div className="flex flex-wrap items-center gap-2">
+            {ACCENT_PRESETS.map((preset) => {
+              const isSelected =
+                (preset.color === '' && !customApp.accentColor) ||
+                customApp.accentColor?.toLowerCase() === preset.color.toLowerCase()
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => updateCustomApp({ accentColor: preset.color || null })}
+                  className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-[transform,border-color,background-color] duration-150 hover:-translate-y-[1px] active:scale-[0.98] ${
+                    isSelected
+                      ? 'border-primary bg-primary/10 text-foreground'
+                      : 'border-border bg-background/60 text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <span
+                    className="h-3 w-3 rounded-full border border-border"
+                    style={{ backgroundColor: preset.color || 'var(--color-primary)' }}
+                  />
+                  {preset.label}
+                </button>
+              )
+            })}
+            <label className="flex items-center gap-2 rounded-lg border border-border bg-background/60 px-2.5 py-1.5 text-xs text-muted-foreground cursor-pointer hover:text-foreground">
+              <input
+                type="color"
+                value={customApp.accentColor || '#3b82f6'}
+                onChange={(e) => updateCustomApp({ accentColor: e.target.value })}
+                className="h-4 w-4 cursor-pointer rounded border-0 bg-transparent p-0"
+              />
+              <span>Custom</span>
+            </label>
+          </div>
+        </div>
+
+        {/* Custom Background Image / GIF */}
+        <div className="space-y-3 border-t border-border pt-4">
+          <div className="flex items-center gap-2">
+            <ImageIcon className="h-4 w-4 text-primary" />
+            <Label htmlFor="bgImageInput">Background Image or Animated GIF</Label>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <Input
+              id="bgImageInput"
+              value={bgInput}
+              onChange={(e) => setBgInput(e.target.value)}
+              placeholder="Paste .gif, .png, .jpg, or .webp URL…"
+              className="flex-1"
+            />
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => updateCustomApp({ backgroundImage: bgInput.trim() || null })}
+              >
+                Apply URL
+              </Button>
+              <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-accent transition-colors">
+                <Upload className="h-3.5 w-3.5" />
+                Upload GIF/Img
+                <input
+                  type="file"
+                  accept="image/*,.gif"
+                  onChange={handleBgFileUpload}
+                  className="sr-only"
+                />
+              </label>
+            </div>
+          </div>
+
+          {customApp.backgroundImage && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs text-muted-foreground">
+                  <span>Background Blur</span>
+                  <span className="font-mono">{customApp.backgroundBlur}px</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={24}
+                  value={customApp.backgroundBlur}
+                  onChange={(e) => updateCustomApp({ backgroundBlur: Number(e.target.value) })}
+                  className="w-full accent-primary"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs text-muted-foreground">
+                  <span>Overlay Dimmer (Readability)</span>
+                  <span className="font-mono">{customApp.backgroundDim}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={20}
+                  max={95}
+                  value={customApp.backgroundDim}
+                  onChange={(e) => updateCustomApp({ backgroundDim: Number(e.target.value) })}
+                  className="w-full accent-primary"
+                />
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
 
       <SessionAutomationSettings />
 

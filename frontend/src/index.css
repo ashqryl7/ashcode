@@ -655,11 +655,38 @@ input:-webkit-autofill:active {
   animation: ocm-card-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes ocm-tab-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.ocm-tab-enter {
+  animation: ocm-tab-in 190ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.ocm-route-enter {
+  animation: ocm-tab-in 210ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+html[data-custom-bg="true"] body,
+html[data-custom-bg="true"] .bg-background {
+  background-color: color-mix(in oklab, var(--color-background) var(--ocm-bg-dim, 78%), transparent);
+  background-image: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-in,
   .animate-out,
   .ocm-panel-enter,
   .ocm-card-enter,
+  .ocm-tab-enter,
+  .ocm-route-enter,
   .shine-loading {
     animation: none !important;
   }

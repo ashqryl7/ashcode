@@ -191,6 +191,8 @@ async fn row_to_repo_model(
             .await
             .ok()
             .or_else(|| branch.clone())
+    } else if id == 0 {
+        None
     } else {
         branch.clone()
     };
@@ -227,7 +229,7 @@ async fn row_to_repo_model(
 }
 
 async fn list_repos(State(state): State<AppState>) -> AppResult<Json<Vec<RepoModel>>> {
-    let rows = sqlx::query("SELECT * FROM repos WHERE id != 0")
+    let rows = sqlx::query("SELECT * FROM repos")
         .fetch_all(&state.db)
         .await?;
 

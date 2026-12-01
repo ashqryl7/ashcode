@@ -179,17 +179,17 @@ export function SettingsDialog() {
             </TabsList>
 
             <div className={`@container min-h-0 min-w-0 flex-1 p-6 ${activeTab === 'logs' ? 'overflow-hidden' : 'overflow-y-auto'}`}>
-              <TabsContent key="account" value="account" className="mt-0 px-0 max-w-7xl"><AccountSettings /></TabsContent>
-              <TabsContent key="general" value="general" className="mt-0 px-0 max-w-4xl"><GeneralSettings /></TabsContent>
-              <TabsContent key="notifications" value="notifications" className="mt-0 px-0 max-w-7xl"><NotificationSettings /></TabsContent>
-              <TabsContent key="voice" value="voice" className="mt-0 px-0 max-w-7xl"><VoiceSettings /></TabsContent>
-              <TabsContent key="git" value="git" className="mt-0 px-0 max-w-7xl"><GitSettings /></TabsContent>
-              <TabsContent key="shortcuts" value="shortcuts" className="mt-0 px-0 max-w-7xl"><KeyboardShortcuts /></TabsContent>
-              <TabsContent key="opencode" value="opencode" className="mt-0 px-0">
+              <TabsContent key="account" value="account" className="ocm-tab-enter mt-0 px-0 max-w-7xl"><AccountSettings /></TabsContent>
+              <TabsContent key="general" value="general" className="ocm-tab-enter mt-0 px-0 max-w-4xl"><GeneralSettings /></TabsContent>
+              <TabsContent key="notifications" value="notifications" className="ocm-tab-enter mt-0 px-0 max-w-7xl"><NotificationSettings /></TabsContent>
+              <TabsContent key="voice" value="voice" className="ocm-tab-enter mt-0 px-0 max-w-7xl"><VoiceSettings /></TabsContent>
+              <TabsContent key="git" value="git" className="ocm-tab-enter mt-0 px-0 max-w-7xl"><GitSettings /></TabsContent>
+              <TabsContent key="shortcuts" value="shortcuts" className="ocm-tab-enter mt-0 px-0 max-w-7xl"><KeyboardShortcuts /></TabsContent>
+              <TabsContent key="opencode" value="opencode" className="ocm-tab-enter mt-0 px-0">
                 <OpenCodeSettings onOpenVersionDialog={() => setIsVersionDialogOpen(true)} />
               </TabsContent>
-              <TabsContent key="logs" value="logs" className="mt-0 h-full min-h-0 px-0">{isDesktop && <LogsViewer />}</TabsContent>
-              <TabsContent key="providers" value="providers" className="mt-0 px-0 max-w-7xl"><ProviderSettings /></TabsContent>
+              <TabsContent key="logs" value="logs" className="ocm-tab-enter mt-0 h-full min-h-0 px-0">{isDesktop && <LogsViewer />}</TabsContent>
+              <TabsContent key="providers" value="providers" className="ocm-tab-enter mt-0 px-0 max-w-7xl"><ProviderSettings /></TabsContent>
             </div>
           </Tabs>
         </div>
@@ -245,17 +245,17 @@ export function SettingsDialog() {
                </div>
              )}
 
-             {mobileView === 'account' && <div key="account"><AccountSettings /></div>}
-             {mobileView === 'general' && <div key="general"><GeneralSettings /></div>}
-             {mobileView === 'notifications' && <div key="notifications"><NotificationSettings /></div>}
-             {mobileView === 'voice' && <div key="voice"><VoiceSettings /></div>}
-             {mobileView === 'git' && <div key="git"><GitSettings /></div>}
-              {mobileView === 'shortcuts' && <div key="shortcuts"><KeyboardShortcuts /></div>}
+             {mobileView === 'account' && <div key="account" className="ocm-tab-enter"><AccountSettings /></div>}
+             {mobileView === 'general' && <div key="general" className="ocm-tab-enter"><GeneralSettings /></div>}
+             {mobileView === 'notifications' && <div key="notifications" className="ocm-tab-enter"><NotificationSettings /></div>}
+             {mobileView === 'voice' && <div key="voice" className="ocm-tab-enter"><VoiceSettings /></div>}
+             {mobileView === 'git' && <div key="git" className="ocm-tab-enter"><GitSettings /></div>}
+              {mobileView === 'shortcuts' && <div key="shortcuts" className="ocm-tab-enter"><KeyboardShortcuts /></div>}
                 {mobileView === 'opencode' && (
-                   <OpenCodeSettings key="opencode" onOpenVersionDialog={() => setIsVersionDialogOpen(true)} />
+                   <div key="opencode" className="ocm-tab-enter"><OpenCodeSettings onOpenVersionDialog={() => setIsVersionDialogOpen(true)} /></div>
                 )}
-              {mobileView === 'providers' && <div key="providers"><ProviderSettings /></div>}
-              {mobileView === 'logs' && !isDesktop && <div key="logs" className="h-full min-h-0"><LogsViewer /></div>}
+              {mobileView === 'providers' && <div key="providers" className="ocm-tab-enter"><ProviderSettings /></div>}
+              {mobileView === 'logs' && !isDesktop && <div key="logs" className="ocm-tab-enter h-full min-h-0"><LogsViewer /></div>}
            </div>
         </div>
 

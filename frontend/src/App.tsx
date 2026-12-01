@@ -199,11 +199,20 @@ function AppShell() {
         <EventProvider>
           <KeyboardShortcutsProvider>
             <GlobalShortcuts />
-            <div className="flex h-dvh w-full min-w-0 flex-col">
+            <div className="relative flex h-dvh w-full min-w-0 flex-col">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none fixed inset-0 z-0 bg-cover bg-center bg-no-repeat transition-opacity duration-300"
+                style={{
+                  backgroundImage: 'var(--ocm-bg-image, none)',
+                  filter: 'blur(var(--ocm-bg-blur, 0px))',
+                  transform: 'scale(1.04)',
+                }}
+              />
               <PwaUpdatePrompt />
-              <div ref={rootRef} className="flex flex-1 min-h-0 w-full min-w-0">
+              <div ref={rootRef} className="relative z-10 flex flex-1 min-h-0 w-full min-w-0">
                 <DesktopSidebar />
-                <main className="flex-1 min-w-0 min-h-0 flex flex-col">
+                <main key={location.pathname} className="ocm-route-enter flex-1 min-w-0 min-h-0 flex flex-col">
                   <Outlet />
                 </main>
               </div>
