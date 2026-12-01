@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/server",
+]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2024"
+license = "MIT"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+opt-level = 3
