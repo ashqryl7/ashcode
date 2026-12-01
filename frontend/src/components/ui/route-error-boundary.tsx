@@ -60,7 +60,7 @@ export function RouteErrorBoundary() {
   if ('variant' in details && details.variant === 'offline') {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-background text-foreground">
-        <img src="/icons/icon-192x192.png" alt="" className="h-36 w-36" />
+        <img src="/icons/ashcode-192.png" alt="AshCode" className="h-36 w-36 rounded-2xl" />
         <div className="flex items-center gap-3 text-2xl font-semibold text-foreground">
           <WifiOff className="h-6 w-6" />
           <span>{title}</span>

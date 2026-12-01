@@ -102,7 +102,7 @@ worker.addEventListener("push", (event) => {
     payload = event.data.json() as PushNotificationPayload;
   } catch {
     payload = {
-      title: "OpenCode Manager",
+      title: "AshCode",
       body: event.data.text(),
       data: { eventType: "unknown" },
     };
@@ -110,7 +110,7 @@ worker.addEventListener("push", (event) => {
 
   const options: ShowNotificationOptions = {
     body: payload.body,
-    icon: payload.icon ?? "/icons/icon-512x512.png",
+    icon: payload.icon ?? "/icons/ashcode-512.png",
     badge: payload.badge ?? "/icons/badge-96x96.png",
     tag: payload.tag,
     renotify: Boolean(payload.tag && payload.renotify),

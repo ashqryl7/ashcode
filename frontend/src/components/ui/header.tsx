@@ -41,7 +41,7 @@ function HeaderTitle({ children, logo, className }: HeaderTitleProps) {
       {logo && typeof children === "string" && children === "OpenCode" ? (
         <div className="ml-2 flex items-center gap-2.5 sm:ml-0">
           <img
-            src="/icons/icon-192x192.png"
+            src="/icons/ashcode-192.png"
             alt="AshCode"
             className="h-7 w-7 rounded-lg shadow-sm sm:h-8 sm:w-8"
           />

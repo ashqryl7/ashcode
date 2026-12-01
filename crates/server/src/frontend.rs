@@ -36,6 +36,11 @@ pub async fn static_handler(uri: Uri) -> impl IntoResponse {
                 );
             } else if path == "index.html" || path == "manifest.json" {
                 builder = builder.header(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            } else if path.starts_with("icons/") || path.contains("favicon") {
+                builder = builder.header(
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("no-cache, must-revalidate"),
+                );
             }
 
             return builder.body(Body::from(file.data.into_owned())).unwrap();

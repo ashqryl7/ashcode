@@ -82,7 +82,7 @@ export function Login() {
       <div className="ocm-card-enter mx-auto flex min-h-full w-full max-w-sm flex-col justify-center space-y-6">
         <div className="flex flex-col items-center space-y-2.5">
           <img 
-            src="/icons/icon-192x192.png"
+            src="/icons/ashcode-192.png"
             alt="AshCode"
             className="h-14 w-14 rounded-2xl shadow-md"
           />
