@@ -597,7 +597,7 @@ export const MessageThread = memo(function MessageThread({
   const [editingUserMessageId, setEditingUserMessageId] = useState<string | null>(null)
   const { preferences } = useSettings()
   const simpleChatMode = preferences?.simpleChatMode ?? false
-  const showReasoning = preferences?.showReasoning ?? false
+  const showReasoning = preferences?.showReasoning ?? true
   const groupToolCalls = preferences?.groupToolCalls ?? true
 
   const lastUserMessageId = useMemo(() => findLastUserMessageId(messages), [messages])

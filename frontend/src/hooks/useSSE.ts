@@ -11,6 +11,7 @@ import {
   type ShellRecord,
 } from '@/lib/backgroundWork'
 import { showToast } from '@/lib/toast'
+import { notifySessionFinished } from '@/lib/completionSound'
 import { useSendErrorStore } from '@/stores/sendErrorStore'
 import { openCodeEventStream } from '@/lib/opencode-event-stream'
 import type { EventStreamSubscription } from '@/lib/opencode-event-stream'
@@ -56,6 +57,8 @@ export const useSSE = (directory?: string | string[], currentSessionId?: string)
   const mountedRef = useRef(true)
   const sessionIdRef = useRef(currentSessionId)
   const eventStreamSubscriptionRef = useRef<EventStreamSubscription | null>(null)
+  const busySessionsRef = useRef<Set<string>>(new Set())
+  const lastNotifiedAtRef = useRef<Map<string, number>>(new Map())
   sessionIdRef.current = currentSessionId
   const [isConnected, setIsConnected] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -73,6 +76,15 @@ export const useSSE = (directory?: string | string[], currentSessionId?: string)
     const eventDirectory = getEventDirectory(event)
     const cacheDirectory = resolveCacheDirectory(eventDirectory)
     if (eventDirectory && directorySet.size > 0 && cacheDirectory !== eventDirectory) return
+
+    const completeSession = (sid: string) => {
+      if (!busySessionsRef.current.delete(sid)) return
+      const now = Date.now()
+      if (now - (lastNotifiedAtRef.current.get(sid) ?? 0) <= 1500) return
+      lastNotifiedAtRef.current.set(sid, now)
+      const cached = queryClient.getQueryData<SessionInfo>(['opencode', 'session', sid])
+      notifySessionFinished(cached?.title)
+    }
 
     switch (event.type) {
       case 'session.created':
@@ -110,8 +122,27 @@ export const useSSE = (directory?: string | string[], currentSessionId?: string)
         queryClient.removeQueries({ queryKey: ['opencode', 'session', event.data.sessionID] })
         break
 
+      case 'session.status': {
+        const sid = event.data.sessionID
+        if (event.data.status.type === 'busy' || event.data.status.type === 'retry') {
+          busySessionsRef.current.add(sid)
+        } else if (event.data.status.type === 'idle') {
+          completeSession(sid)
+        }
+        break
+      }
+
+      case 'session.execution.started':
+        busySessionsRef.current.add(event.data.sessionID)
+        break
+
+      case 'session.execution.succeeded':
+        completeSession(event.data.sessionID)
+        break
+
       case 'session.idle':
         useSendErrorStore.getState().clearNetworkError(event.data.sessionID)
+        completeSession(event.data.sessionID)
         break
 
       case 'shell.created': {
