@@ -13,8 +13,8 @@ export const DEFAULT_CUSTOM_APPEARANCE: CustomAppearance = {
   liquidGlass: true,
   accentColor: '#8ab4f8',
   backgroundImage: '/backgrounds/noir-rain.jpg',
-  backgroundBlur: 6,
-  backgroundDim: 72,
+  backgroundBlur: 3,
+  backgroundDim: 52,
 }
 
 export const ACCENT_PRESETS: Array<{ id: string; label: string; color: string }> = [
@@ -90,6 +90,13 @@ export function applyCustomAppearance(cfg: CustomAppearance): void {
 
   if (cfg.liquidGlass) {
     root.setAttribute('data-liquid-glass', 'true')
+    root.style.setProperty('--color-background', '#050608')
+    root.style.setProperty('--color-background-gradient', '#07090d')
+    root.style.setProperty('--color-card', 'rgba(12, 15, 22, 0.52)')
+    root.style.setProperty('--color-card-hover', 'rgba(22, 27, 40, 0.66)')
+    root.style.setProperty('--color-muted', 'rgba(14, 18, 28, 0.50)')
+    root.style.setProperty('--color-popover', 'rgba(10, 13, 20, 0.84)')
+    root.style.setProperty('--color-input', 'rgba(16, 20, 30, 0.58)')
   } else {
     root.removeAttribute('data-liquid-glass')
   }
@@ -102,8 +109,8 @@ export function applyCustomAppearance(cfg: CustomAppearance): void {
     root.style.setProperty('--color-highlight', c)
     root.style.setProperty('--color-info', c)
     root.style.setProperty('--color-agent-build', c)
-    root.style.setProperty('--color-accent', `color-mix(in oklab, ${c} 14%, #0b0d13)`)
-    root.style.setProperty('--color-border', `color-mix(in oklab, ${c} 22%, rgba(255, 255, 255, 0.10))`)
+    root.style.setProperty('--color-accent', `color-mix(in oklab, ${c} 18%, rgba(12, 15, 22, 0.65))`)
+    root.style.setProperty('--color-border', `color-mix(in oklab, ${c} 24%, rgba(255, 255, 255, 0.14))`)
   }
 
   if (cfg.backgroundImage) {

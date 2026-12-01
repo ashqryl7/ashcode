@@ -57,7 +57,7 @@ export function GeneralSettings() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold text-foreground">General Preferences</h2>
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          <span>OpenCode Manager</span>
+          <span>AshCode</span>
           {isVersionLoading ? (
             <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
           ) : versionInfo?.currentVersion ? (

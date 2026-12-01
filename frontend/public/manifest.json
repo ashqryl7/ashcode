@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "OpenCode Manager",
-  "short_name": "OC Manager",
+  "name": "AshCode",
+  "short_name": "AshCode",
   "description": "An AI development workspace for managing repositories, coding agents, and automated workflows with OpenCode.",
   "start_url": "/",
   "display": "standalone",

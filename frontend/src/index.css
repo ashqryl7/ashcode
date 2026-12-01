@@ -681,49 +681,51 @@ input:-webkit-autofill:active {
 html[data-custom-bg="true"] .ocm-custom-bg {
   display: block;
   background-image: var(--ocm-bg-image);
-  filter: blur(var(--ocm-bg-blur, 0px));
-  transform: scale(1.04);
+  filter: blur(var(--ocm-bg-blur, 3px));
+  transform: scale(1.03);
+}
+
+html[data-custom-bg="true"] .ocm-custom-bg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: color-mix(in oklab, #050608 var(--ocm-bg-dim, 52%), transparent);
 }
 
 html[data-custom-bg="true"] body,
-html[data-custom-bg="true"] .bg-background {
-  background-color: color-mix(in oklab, #050608 var(--ocm-bg-dim, 72%), transparent) !important;
+html[data-custom-bg="true"] main,
+html[data-custom-bg="true"] .from-background {
+  background-color: transparent !important;
   background-image: none !important;
 }
 
 /* Liquid Glass + Black Noir system */
-html[data-liquid-glass="true"] {
-  --color-background: #050608;
-  --color-background-gradient: #07090d;
-  --color-card: rgba(12, 14, 20, 0.58);
-  --color-card-hover: rgba(20, 24, 34, 0.72);
-  --color-muted: rgba(16, 19, 28, 0.56);
-  --color-popover: rgba(12, 14, 20, 0.86);
-  --color-input: rgba(18, 22, 32, 0.65);
-}
-
 html[data-liquid-glass="true"] [data-sidebar],
 html[data-liquid-glass="true"] header,
 html[data-liquid-glass="true"] nav[aria-label="Tools"],
 html[data-liquid-glass="true"] [role="dialog"],
 html[data-liquid-glass="true"] [data-radix-popper-content-wrapper] > * {
-  background-color: rgba(10, 12, 18, 0.62) !important;
-  backdrop-filter: blur(18px) saturate(145%);
-  -webkit-backdrop-filter: blur(18px) saturate(145%);
-  border-color: rgba(255, 255, 255, 0.11);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.08) 0%, rgba(10, 12, 18, 0.54) 100%) !important;
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border-color: rgba(255, 255, 255, 0.14);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 12px 32px rgba(0, 0, 0, 0.45);
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    0 12px 36px rgba(0, 0, 0, 0.5);
 }
 
 html[data-liquid-glass="true"] .bg-card {
-  background-color: rgba(12, 14, 20, 0.56);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.07) 0%, rgba(10, 13, 20, 0.50) 100%);
+  border-color: rgba(255, 255, 255, 0.13);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 6px 24px rgba(0, 0, 0, 0.35);
   contain: layout style;
 }
 
 html[data-liquid-glass="true"] .bg-card:hover {
-  background-color: rgba(20, 24, 34, 0.72);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.11) 0%, rgba(18, 22, 34, 0.62) 100%);
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
 @media (prefers-reduced-motion: reduce) {
