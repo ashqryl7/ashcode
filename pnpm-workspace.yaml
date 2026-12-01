@@ -1,0 +1,15 @@
+packages:
+  - shared
+  - frontend
+
+onlyBuiltDependencies:
+  - esbuild
+  - "@tailwindcss/oxide"
+
+packageExtensions:
+  '@hookform/resolvers':
+    peerDependencies:
+      zod: '*'
+    peerDependenciesMeta:
+      zod:
+        optional: true

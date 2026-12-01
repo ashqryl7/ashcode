@@ -6,3 +6,4 @@
 *.db-shm
 *.db-wal
 .taste-skill
+/.reference

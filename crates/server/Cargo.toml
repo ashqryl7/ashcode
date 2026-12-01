@@ -14,7 +14,7 @@ tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["cors", "compression-gzip", "trace", "set-header"] }
 sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "chrono"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "multipart"] }
 tokio-tungstenite = "0.26"
 futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }
@@ -25,6 +25,7 @@ dotenvy = "0.15"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 scrypt = "0.11"
+aes-gcm = "0.10"
 hmac = "0.12"
 sha2 = "0.10"
 hex = "0.4"
@@ -36,7 +37,8 @@ mime_guess = "2"
 bytes = "1"
 http = "1"
 tokio-stream = { version = "0.1", features = ["sync"] }
-async-stream = "0.3"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+urlencoding = "2"
 anyhow = "1"
 thiserror = "2"
 url = "2"

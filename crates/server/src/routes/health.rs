@@ -45,7 +45,16 @@ async fn get_health(State(state): State<AppState>) -> AppResult<impl IntoRespons
             "opencode": if sup.healthy { "healthy" } else { "unhealthy" },
             "opencodePort": sup.port,
             "opencodeVersion": sup.version,
+            "opencodeMinVersion": sup.min_version,
+            "opencodeVersionSupported": sup.version_supported,
             "opencodeManagerVersion": env!("CARGO_PKG_VERSION"),
+            "opencodeRestartPending": false,
+            "sandbox": {
+                "available": false,
+                "enabled": false,
+                "enforced": false,
+            },
+            "opencodeLifecycle": sup,
             "runtime": "rust",
         })),
     ))
@@ -64,10 +73,12 @@ async fn get_processes(State(state): State<AppState>) -> Json<serde_json::Value>
 }
 
 async fn get_version() -> Json<serde_json::Value> {
+    let ver = env!("CARGO_PKG_VERSION");
     Json(json!({
-        "currentVersion": env!("CARGO_PKG_VERSION"),
-        "latestVersion": env!("CARGO_PKG_VERSION"),
+        "currentVersion": ver,
+        "latestVersion": ver,
         "updateAvailable": false,
-        "runtime": "rust",
+        "releaseUrl": null,
+        "releaseName": null,
     }))
 }

@@ -1,0 +1,21 @@
+import { z } from "zod";
+import type { V2Event } from "../opencode";
+
+export const SSESubscribeSchema = z.object({
+  clientId: z.string().min(1),
+  directories: z.array(z.string()),
+});
+
+export const SSEVisibilitySchema = z.object({
+  clientId: z.string().min(1),
+  visible: z.boolean(),
+  activeSessionId: z.string().nullable().optional(),
+});
+
+export type SSESubscribeRequest = z.infer<typeof SSESubscribeSchema>;
+export type SSEVisibilityRequest = z.infer<typeof SSEVisibilitySchema>;
+
+export interface SSEEventEnvelope {
+  directory?: string | null;
+  payload: V2Event;
+}

@@ -10,28 +10,36 @@ struct FrontendAssets;
 pub async fn static_handler(uri: Uri) -> impl IntoResponse {
     let path = uri.path().trim_start_matches('/');
 
+    if path.starts_with("api/") {
+        return (StatusCode::NOT_FOUND, "Not found").into_response();
+    }
+
     if !path.is_empty() {
         if let Some(file) = FrontendAssets::get(path) {
             let mime = mime_guess::from_path(path).first_or_octet_stream();
-            let cache = if path.starts_with("assets/") {
-                "public, max-age=31536000, immutable"
-            } else {
-                "no-store"
-            };
-            return Response::builder()
+            let mut builder = Response::builder()
                 .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, mime.as_ref())
-                .header(
-                    header::CACHE_CONTROL,
-                    HeaderValue::from_static(cache),
-                )
-                .body(Body::from(file.data.into_owned()))
-                .unwrap();
-        }
-    }
+                .header(header::CONTENT_TYPE, mime.as_ref());
 
-    if path.starts_with("api/") {
-        return (StatusCode::NOT_FOUND, "Not found").into_response();
+            if path == "sw.js" {
+                builder = builder
+                    .header(
+                        header::CACHE_CONTROL,
+                        HeaderValue::from_static("no-cache, no-store, must-revalidate"),
+                    )
+                    .header(header::PRAGMA, HeaderValue::from_static("no-cache"))
+                    .header(header::EXPIRES, HeaderValue::from_static("0"));
+            } else if path.starts_with("assets/") {
+                builder = builder.header(
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("public, max-age=31536000, immutable"),
+                );
+            } else if path == "index.html" || path == "manifest.json" {
+                builder = builder.header(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            }
+
+            return builder.body(Body::from(file.data.into_owned())).unwrap();
+        }
     }
 
     match FrontendAssets::get("index.html") {
@@ -43,7 +51,7 @@ pub async fn static_handler(uri: Uri) -> impl IntoResponse {
             .unwrap(),
         None => (
             StatusCode::OK,
-            "Frontend not built yet. Run pnpm build in frontend/.",
+            "Frontend not built yet. Run pnpm --filter frontend build.",
         )
             .into_response(),
     }

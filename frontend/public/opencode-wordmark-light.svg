@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 832.2 145" width="832.2" height="145" fill="none">
+  <title>oc manager</title>
+  <g fill="#656363">
+    <path transform="translate(-0.7 17.5)" d="M0 0h71.96v18.49h-71.96ZM0 71.15h71.96v18.75h-71.96ZM0 18.49h18.9v52.66h-18.9ZM53.14 18.49h18.82v52.66h-18.82Z"/>
+  </g>
+  <g fill="#211E1E">
+    <path transform="translate(88.1 17.5)" d="M0 0h71.96v18.49h-71.96ZM0 71.15h71.96v18.75h-71.96ZM0 18.49h18.9v52.66h-18.9Z"/>
+    <path transform="translate(197.14 15.15)" d="M0 0h99.04v18.81h-99.04ZM0 18.81h18.87v69.86h-18.87ZM40.18 18.81h18.8v69.86h-18.8ZM80.37 18.81h18.67v69.86h-18.67Z"/>
+    <path transform="translate(314.09 15.15)" d="M0 0h69.64v18.8h-69.64ZM51.04 18.8h18.6v51.55h-18.6ZM0 32.16h51.04v18.45h-51.04ZM0 50.61h18.74v19.74h-18.74ZM0 70.35h69.64v18.3h-69.64Z"/>
+    <path transform="translate(401.34 15.15)" d="M0 0h73.47v18.43h-73.47ZM0 0h18.8v88.67h-18.8ZM54.8 0h18.67v88.67h-18.67Z"/>
+    <path transform="translate(492.63 15.15)" d="M0 0h69.64v18.8h-69.64ZM51.04 18.8h18.6v51.55h-18.6ZM0 32.16h51.04v18.45h-51.04ZM0 50.61h18.74v19.74h-18.74ZM0 70.35h69.64v18.3h-69.64Z"/>
+    <path transform="translate(580.33 15.15)" d="M0 0h70.72v18.8h-70.72ZM0 0h18.95v85.86h-18.95ZM52.1 0h18.62v118.57h-18.62ZM0 67.03h70.72v18.83h-70.72ZM0 99.82h70.72v18.75h-70.72Z"/>
+    <path transform="translate(668.73 15.15)" d="M0 0h69.63v18.8h-69.63ZM0 18.8h18.64v51.5h-18.64ZM50.81 18.8h18.82v16.25h-18.82ZM0 35.05h69.63v18.67h-69.63ZM0 70.3h69.63v18.36h-69.63Z"/>
+    <path transform="translate(755.98 15.15)" d="M0 0h18.88v88.66h-18.88ZM0 0h63.93v18.8h-63.93ZM44.79 18.8h19.14v13.04h-19.14Z"/>
+  </g>
+  <g fill="#CFCECD">
+    <path transform="translate(-0.7 17.5)" d="M18.9 35.72h34.24v35.43h-34.24Z"/>
+    <path transform="translate(88.1 17.5)" d="M18.9 35.72h53.06v35.43h-53.06Z"/>
+    <path transform="translate(580.33 15.15)" d="M18.95 34.05h33.15v32.98h-33.15Z"/>
+  </g>
+</svg>

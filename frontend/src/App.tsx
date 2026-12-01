@@ -1,183 +1,317 @@
-import { useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, AuthUser, RepoRecord } from '@/lib/api'
-import { LoginView } from '@/components/LoginView'
-import { ReposView } from '@/components/ReposView'
-import { WorkspaceView } from '@/components/WorkspaceView'
-import { SchedulesView } from '@/components/SchedulesView'
-import { SettingsView } from '@/components/SettingsView'
-import {
-  FolderGit2,
-  Clock,
-  Settings,
-  LogOut,
-  Terminal,
-  Activity,
-} from 'lucide-react'
 
-type NavTab = 'repos' | 'workspace' | 'schedules' | 'settings'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createBrowserRouter, RouterProvider, Outlet, useNavigate, useLocation } from 'react-router-dom'
+import { useEffect, useRef, useCallback } from 'react'
+import { Toaster } from 'sonner'
+import { Repos } from './pages/Repos'
+import { RepoDetail } from './pages/RepoDetail'
+import { SessionDetail } from './pages/SessionDetail'
+import { Schedules } from './pages/Schedules'
+import { VpsPage } from './pages/Vps'
+import { VpsTerminal } from './components/vps/VpsTerminal'
+import { GlobalSchedules } from './pages/GlobalSchedules'
+import { Login } from './pages/Login'
+import { Register } from './pages/Register'
+import { Setup } from './pages/Setup'
+import { AssistantRedirect } from './pages/AssistantRedirect'
+import { SettingsDialog } from './components/settings/SettingsDialog'
+import { VersionNotifier } from './components/VersionNotifier'
+import { PwaUpdatePrompt } from '@/components/PwaUpdatePrompt'
+import { MobileTabBar } from '@/components/navigation/MobileTabBar'
+import { MobileSheetHost } from '@/components/navigation/MobileSheetHost'
+import { RouteErrorBoundary } from '@/components/ui/route-error-boundary'
+import { DesktopSidebar } from '@/components/navigation/DesktopSidebar'
+import { useRightEdgeSwipe, useSwipeBack } from './hooks/useMobile'
+import { useMobileTabBar } from '@/hooks/useMobileTabBar'
+import { TTSProvider } from './contexts/TTSContext'
+import { ThemeProvider, useThemeMode } from './contexts/ThemeContext'
+import { AuthProvider } from './contexts/AuthContext'
+import { KeyboardShortcutsProvider } from './contexts/KeyboardShortcutsContext'
+import { EventProvider, usePermissions, useEventContext } from '@/contexts/EventContext'
+import { SwipeNavigationProvider, useSwipeNavigation } from '@/contexts/SwipeNavigationContext'
+import { PermissionRequestDialog } from './components/session/PermissionRequestDialog'
+import { SSHHostKeyDialog } from './components/ssh/SSHHostKeyDialog'
+import { loginLoader, setupLoader, registerLoader, protectedLoader } from './lib/auth-loaders'
+import { getSwipeBackTarget } from '@/lib/navigation'
+import { onNotificationClick } from '@/lib/serviceWorker'
+import { useAuth } from '@/hooks/useAuth'
+import { useOpenCodeFailureToast } from '@/hooks/useOpenCodeFailureToast'
+import { useOpenCodeServerActions } from '@/hooks/useOpenCodeServerActions'
+import { useGlobalShortcutActions } from '@/hooks/useGlobalShortcutActions'
+import { RestartServerDialog } from '@/components/settings/RestartServerDialog'
 
-export function App() {
-  const qc = useQueryClient()
-  const [tab, setTab] = useState<NavTab>('repos')
-  const [activeRepo, setActiveRepo] = useState<RepoRecord | null>(null)
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 1000 * 10,
+      refetchOnWindowFocus: true,
+    },
+  },
+})
 
-  const { data: sessionData, isLoading: sessionLoading } = useQuery({
-    queryKey: ['session'],
-    queryFn: api.getSession,
-    retry: false,
-  })
-
-  const { data: authConfig } = useQuery({
-    queryKey: ['auth-config'],
-    queryFn: api.getAuthConfig,
-  })
-
-  const { data: health } = useQuery({
-    queryKey: ['health'],
-    queryFn: api.getHealth,
-    refetchInterval: 15000,
-  })
-
-  if (sessionLoading) {
-    return (
-      <div className="h-screen flex items-center justify-center bg-[#0a0b0e] text-[13px] text-[#9aa1b0]">
-        Connecting to OpenCode Manager...
-      </div>
-    )
-  }
-
-  const user: AuthUser | null = sessionData?.user ?? null
-
-  if (!user) {
-    return (
-      <LoginView
-        registrationEnabled={authConfig?.registrationEnabled ?? false}
-        onSuccess={() => qc.invalidateQueries({ queryKey: ['session'] })}
-      />
-    )
-  }
-
-  async function handleSignOut() {
-    await api.signOut()
-    qc.invalidateQueries({ queryKey: ['session'] })
-  }
-
+function SSHHostKeyDialogWrapper() {
+  const { sshHostKey } = useEventContext()
   return (
-    <div className="h-screen flex bg-[#0a0b0e] text-[#f4f5f7] overflow-hidden">
-      {/* Navigation Rail */}
-      <aside className="w-56 shrink-0 border-r border-[#232732] bg-[#111318] flex flex-col justify-between">
-        <div>
-          <div className="h-12 px-4 border-b border-[#232732] flex items-center gap-2.5">
-            <div className="h-7 w-7 rounded-lg bg-blue-500/10 border border-blue-500/25 flex items-center justify-center text-blue-400">
-              <Terminal className="w-3.5 h-3.5" />
-            </div>
-            <span className="text-[13px] font-semibold tracking-tight">OpenCode</span>
-          </div>
-
-          <nav className="p-2.5 space-y-1">
-            <NavItem
-              icon={<FolderGit2 className="w-4 h-4" />}
-              label="Repositories"
-              active={tab === 'repos'}
-              onClick={() => setTab('repos')}
-            />
-            {activeRepo && (
-              <NavItem
-                icon={<Terminal className="w-4 h-4" />}
-                label={activeRepo.name || 'Workspace'}
-                active={tab === 'workspace'}
-                onClick={() => setTab('workspace')}
-              />
-            )}
-            <NavItem
-              icon={<Clock className="w-4 h-4" />}
-              label="Schedules"
-              active={tab === 'schedules'}
-              onClick={() => setTab('schedules')}
-            />
-            <NavItem
-              icon={<Settings className="w-4 h-4" />}
-              label="Settings"
-              active={tab === 'settings'}
-              onClick={() => setTab('settings')}
-            />
-          </nav>
-        </div>
-
-        <div className="p-3 border-t border-[#232732] space-y-2.5">
-          <div className="flex items-center justify-between rounded-lg border border-[#232732] bg-[#0a0b0e] px-2.5 py-2 text-[11px]">
-            <span className="flex items-center gap-1.5 text-[#9aa1b0]">
-              <Activity className="w-3.5 h-3.5 text-emerald-400" />
-              OpenCode
-            </span>
-            <span
-              className={
-                health?.opencode === 'healthy' ? 'text-emerald-400' : 'text-amber-400'
-              }
-            >
-              {health?.opencode ?? 'checking'}
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between px-1">
-            <div className="min-w-0">
-              <p className="text-[12px] font-medium text-[#f4f5f7] truncate">{user.name}</p>
-              <p className="text-[11px] text-[#646c7d] truncate">{user.email}</p>
-            </div>
-            <button
-              onClick={handleSignOut}
-              title="Sign out"
-              className="p-1.5 rounded-md text-[#9aa1b0] hover:text-[#f4f5f7] hover:bg-[#1d212a]"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      </aside>
-
-      {/* Main Content */}
-      <main className="flex-1 min-w-0 overflow-y-auto">
-        {tab === 'repos' && (
-          <ReposView
-            onOpenRepo={(repo) => {
-              setActiveRepo(repo)
-              setTab('workspace')
-            }}
-          />
-        )}
-        {tab === 'workspace' && activeRepo && (
-          <WorkspaceView repo={activeRepo} onBack={() => setTab('repos')} />
-        )}
-        {tab === 'schedules' && <SchedulesView />}
-        {tab === 'settings' && <SettingsView />}
-      </main>
-    </div>
+    <SSHHostKeyDialog
+      request={sshHostKey.request}
+      onRespond={async (requestId, response) => {
+        await sshHostKey.respond(requestId, response === 'accept')
+      }}
+    />
   )
 }
 
-function NavItem({
-  icon,
-  label,
-  active,
-  onClick,
-}: {
-  icon: React.ReactNode
-  label: string
-  active: boolean
-  onClick: () => void
-}) {
+function ThemedToaster() {
+  const themeMode = useThemeMode()
   return (
-    <button
-      onClick={onClick}
-      className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition ${
-        active
-          ? 'bg-[#1d212a] text-[#f4f5f7]'
-          : 'text-[#9aa1b0] hover:bg-[#171a21] hover:text-[#f4f5f7]'
-      }`}
-    >
-      {icon}
-      <span className="truncate">{label}</span>
-    </button>
+    <Toaster
+      theme={themeMode ?? 'light'}
+      position="bottom-right"
+      expand={false}
+      richColors
+      closeButton
+      duration={2500}
+    />
   )
 }
+
+function HealthMonitor() {
+  const { isAuthenticated } = useAuth()
+  const {
+    restartServerMutation,
+    confirmOpen,
+    setConfirmOpen,
+    activeSessionCount,
+    requestRestart,
+    confirmRestart,
+  } = useOpenCodeServerActions()
+  useOpenCodeFailureToast(isAuthenticated, requestRestart)
+  return (
+    <RestartServerDialog
+      open={confirmOpen}
+      onOpenChange={setConfirmOpen}
+      activeSessionCount={activeSessionCount}
+      isRestarting={restartServerMutation.isPending}
+      onCancel={() => setConfirmOpen(false)}
+      onConfirm={confirmRestart}
+    />
+  )
+}
+
+function PermissionDialogWrapper() {
+  const {
+    current: currentPermission,
+    pendingCount,
+    respond: replyToPermission,
+    showDialog,
+    setShowDialog,
+  } = usePermissions()
+
+  return (
+    <PermissionRequestDialog
+      permission={currentPermission}
+      pendingCount={pendingCount}
+      isFromDifferentSession={false}
+      onRespond={replyToPermission}
+      open={showDialog}
+      onOpenChange={setShowDialog}
+      repoDirectory={null}
+    />
+  )
+}
+
+function GlobalShortcuts() {
+  useGlobalShortcutActions()
+  return null
+}
+
+function AppShell() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const rootRef = useRef<HTMLDivElement>(null)
+  const { openSheet, open } = useMobileTabBar()
+
+  const swipeNav = useSwipeNavigation()
+
+  const getRouteSwipeBackTarget = useCallback(
+    () => getSwipeBackTarget(location.pathname, location.search),
+    [location.pathname, location.search]
+  )
+
+  const canSwipeBack = useCallback(
+    () => !swipeNav?.isSuspended() && getRouteSwipeBackTarget() !== null,
+    [swipeNav, getRouteSwipeBackTarget]
+  )
+
+  const handleSwipeBack = useCallback(() => {
+    const target = getRouteSwipeBackTarget()
+    if (target) navigate(target)
+  }, [getRouteSwipeBackTarget, navigate])
+
+  const { bind: bindRouteSwipe } = useSwipeBack(
+    () => {},
+    {
+      enabled: true,
+      suspendsRouteSwipe: false,
+      canBack: canSwipeBack,
+      onBack: handleSwipeBack,
+    }
+  )
+
+  const canOpenMoreWithSwipe = () => {
+    return /^\/repos\/[^/]+\/sessions\/[^/]+$/.test(location.pathname) && !openSheet
+  }
+
+  const { bind: bindMoreSwipe } = useRightEdgeSwipe(
+    () => open('more'),
+    {
+      enabled: canOpenMoreWithSwipe(),
+      edgeWidth: 32,
+      threshold: 60,
+    }
+  )
+
+  useEffect(() => {
+    const cleanup = bindRouteSwipe(rootRef.current)
+    return () => {
+      cleanup?.()
+    }
+  }, [bindRouteSwipe])
+
+  useEffect(() => {
+    const cleanup = bindMoreSwipe(rootRef.current)
+    return () => {
+      cleanup?.()
+    }
+  }, [bindMoreSwipe])
+
+  useEffect(
+    () =>
+      onNotificationClick((url) => {
+        if (window.location.pathname + window.location.search !== url) navigate(url)
+      }),
+    [navigate]
+  )
+
+  return (
+    <ThemeProvider>
+      <AuthProvider>
+        <EventProvider>
+          <KeyboardShortcutsProvider>
+            <GlobalShortcuts />
+            <div className="flex h-dvh w-full min-w-0 flex-col">
+              <PwaUpdatePrompt />
+              <div ref={rootRef} className="flex flex-1 min-h-0 w-full min-w-0">
+                <DesktopSidebar />
+                <main className="flex-1 min-w-0 min-h-0 flex flex-col">
+                  <Outlet />
+                </main>
+              </div>
+            </div>
+            <MobileTabBar />
+            <MobileSheetHost />
+            <PermissionDialogWrapper />
+            <SSHHostKeyDialogWrapper />
+            <SettingsDialog />
+            <HealthMonitor />
+            <VersionNotifier />
+            <ThemedToaster />
+          </KeyboardShortcutsProvider>
+        </EventProvider>
+      </AuthProvider>
+    </ThemeProvider>
+  )
+}
+
+const router = createBrowserRouter([
+  {
+    element: <AppShell />,
+    errorElement: <RouteErrorBoundary />,
+    children: [
+      {
+        path: '/login',
+        element: <Login />,
+        loader: loginLoader,
+      },
+      {
+        path: '/register',
+        element: <Register />,
+        loader: registerLoader,
+      },
+      {
+        path: '/setup',
+        element: <Setup />,
+        loader: setupLoader,
+      },
+      {
+        path: '/',
+        element: <Repos />,
+        loader: protectedLoader,
+      },
+      {
+        path: '/assistant',
+        element: <AssistantRedirect />,
+        loader: protectedLoader,
+      },
+      {
+        path: '/repos/:id',
+        element: <RepoDetail />,
+        loader: protectedLoader,
+      },
+      {
+        path: '/repos/:id/assistant',
+        element: <AssistantRedirect />,
+        loader: protectedLoader,
+      },
+      {
+        path: '/repos/:id/sessions/:sessionId',
+        element: <SessionDetail />,
+        loader: protectedLoader,
+      },
+      {
+        path: '/repos/:id/schedules',
+        element: <Schedules />,
+        loader: protectedLoader,
+      },
+      {
+        path: '/vps',
+        element: <VpsPage />,
+        loader: protectedLoader,
+      },
+      {
+        path: '/vps/:vpsId/terminal',
+        element: <VpsTerminal />,
+        loader: protectedLoader,
+      },
+      {
+        path: '/nodes',
+        element: <VpsPage />,
+        loader: protectedLoader,
+      },
+      {
+        path: '/nodes/:nodeId/terminal',
+        element: <VpsTerminal />,
+        loader: protectedLoader,
+      },
+      {
+        path: '/schedules',
+        element: <GlobalSchedules />,
+        loader: protectedLoader,
+      },
+    ],
+  },
+])
+
+function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <TTSProvider>
+        <SwipeNavigationProvider>
+          <RouterProvider router={router} />
+        </SwipeNavigationProvider>
+      </TTSProvider>
+    </QueryClientProvider>
+  )
+}
+
+export default App
