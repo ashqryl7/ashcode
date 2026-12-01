@@ -31,17 +31,30 @@ export function GeneralSettings() {
     saveCustomAppearance(next)
   }
 
-  const handleBgFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const [uploadingBg, setUploadingBg] = useState(false)
+
+  const handleBgFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setBgInput(reader.result)
-        updateCustomApp({ backgroundImage: reader.result })
+    setUploadingBg(true)
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      const res = await fetch('/api/settings/background', {
+        method: 'POST',
+        body: formData,
+        credentials: 'include',
+      })
+      if (res.ok) {
+        const data = (await res.json()) as { url?: string }
+        if (data.url) {
+          setBgInput(data.url)
+          updateCustomApp({ backgroundImage: data.url })
+        }
       }
+    } finally {
+      setUploadingBg(false)
     }
-    reader.readAsDataURL(file)
   }
 
   if (isLoading) {
@@ -346,7 +359,7 @@ export function GeneralSettings() {
               )}
               <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-accent transition-colors">
                 <Upload className="h-3.5 w-3.5" />
-                Upload GIF/Img
+                {uploadingBg ? 'Uploading…' : 'Upload GIF/Img'}
                 <input
                   type="file"
                   accept="image/*,.gif"

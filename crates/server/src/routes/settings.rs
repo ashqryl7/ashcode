@@ -3,8 +3,10 @@ use crate::error::{AppError, AppResult};
 use crate::opencode::call_opencode_json;
 use crate::routes::repos::fetch_repo_model;
 use crate::state::AppState;
-use axum::extract::{Multipart, Path, Query, State};
-use axum::response::{Html, IntoResponse};
+use axum::body::Body;
+use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
+use axum::http::{header, StatusCode};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
@@ -105,6 +107,11 @@ pub fn settings_routes() -> Router<AppState> {
             "/skills/{name}",
             get(get_skill).put(update_skill).delete(delete_skill),
         )
+        .route(
+            "/background",
+            post(upload_background).layer(DefaultBodyLimit::max(50 * 1024 * 1024)),
+        )
+        .route("/background/{filename}", get(serve_background))
 }
 
 pub fn providers_routes() -> Router<AppState> {
@@ -1452,4 +1459,73 @@ async fn mcp_oauth_callback() -> impl IntoResponse {
 
 async fn mcp_oauth_delete_creds() -> Json<Value> {
     Json(json!({ "success": true }))
+}
+
+async fn upload_background(
+    State(state): State<AppState>,
+    mut multipart: Multipart,
+) -> AppResult<Json<Value>> {
+    let mut file_bytes: Option<Vec<u8>> = None;
+    let mut ext = "gif".to_string();
+
+    while let Ok(Some(field)) = multipart.next_field().await {
+        if field.name() == Some("file") {
+            if let Some(fname) = field.file_name() {
+                if let Some((_, e)) = fname.rsplit_once('.') {
+                    let clean = e.to_ascii_lowercase();
+                    if matches!(clean.as_str(), "gif" | "png" | "jpg" | "jpeg" | "webp") {
+                        ext = clean;
+                    }
+                }
+            }
+            if let Ok(b) = field.bytes().await {
+                file_bytes = Some(b.to_vec());
+            }
+        }
+    }
+
+    let bytes = file_bytes.ok_or_else(|| AppError::BadRequest("Missing file".to_string()))?;
+    let bg_dir = state.config.opencode_config_dir().join("backgrounds");
+    tokio::fs::create_dir_all(&bg_dir)
+        .await
+        .map_err(|e| AppError::Internal(e.into()))?;
+
+    let filename = format!("custom.{ext}");
+    tokio::fs::write(bg_dir.join(&filename), &bytes)
+        .await
+        .map_err(|e| AppError::Internal(e.into()))?;
+
+    let ts = Utc::now().timestamp_millis();
+    Ok(Json(json!({
+        "url": format!("/api/settings/background/{filename}?v={ts}"),
+    })))
+}
+
+async fn serve_background(
+    State(state): State<AppState>,
+    Path(filename): Path<String>,
+) -> Response {
+    if filename.contains("..") || filename.contains('/') || filename.contains('\\') {
+        return (StatusCode::BAD_REQUEST, "Invalid filename").into_response();
+    }
+    let path = state
+        .config
+        .opencode_config_dir()
+        .join("backgrounds")
+        .join(&filename);
+    match tokio::fs::read(&path).await {
+        Ok(bytes) => {
+            let mime = mime_guess::from_path(&path).first_or_octet_stream();
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, mime.as_ref())
+                .header(
+                    header::CACHE_CONTROL,
+                    "public, max-age=31536000, immutable",
+                )
+                .body(Body::from(bytes))
+                .unwrap()
+        }
+        Err(_) => (StatusCode::NOT_FOUND, "Not found").into_response(),
+    }
 }
