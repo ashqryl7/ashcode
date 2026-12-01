@@ -32,13 +32,15 @@ impl AppConfig {
             .and_then(|v| v.parse().ok())
             .unwrap_or(3001);
 
-        let workspace_path = PathBuf::from(
+        let raw_workspace = PathBuf::from(
             env::var("WORKSPACE_PATH").unwrap_or_else(|_| "/root/opencode-manager/workspace".to_string()),
         );
+        let workspace_path = absolutize_path(raw_workspace);
 
-        let database_path = PathBuf::from(
+        let raw_db = PathBuf::from(
             env::var("DATABASE_PATH").unwrap_or_else(|_| "/root/opencode-manager/data/opencode.db".to_string()),
         );
+        let database_path = absolutize_path(raw_db);
 
         let data_dir = database_path
             .parent()
@@ -129,5 +131,18 @@ impl AppConfig {
 
     pub fn opencode_state_dir(&self) -> PathBuf {
         self.workspace_path.join(".opencode").join("state").join("opencode")
+    }
+}
+
+fn absolutize_path(p: PathBuf) -> PathBuf {
+    if let Ok(canon) = std::fs::canonicalize(&p) {
+        return canon;
+    }
+    if p.is_absolute() {
+        p
+    } else if let Ok(cwd) = env::current_dir() {
+        cwd.join(p)
+    } else {
+        p
     }
 }

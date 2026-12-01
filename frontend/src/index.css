@@ -674,6 +674,17 @@ input:-webkit-autofill:active {
   animation: ocm-tab-in 210ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
+.ocm-custom-bg {
+  display: none;
+}
+
+html[data-custom-bg="true"] .ocm-custom-bg {
+  display: block;
+  background-image: var(--ocm-bg-image);
+  filter: blur(var(--ocm-bg-blur, 0px));
+  transform: scale(1.04);
+}
+
 html[data-custom-bg="true"] body,
 html[data-custom-bg="true"] .bg-background {
   background-color: color-mix(in oklab, var(--color-background) var(--ocm-bg-dim, 78%), transparent);

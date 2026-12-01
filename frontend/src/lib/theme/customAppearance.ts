@@ -59,6 +59,13 @@ export function saveCustomAppearance(next: CustomAppearance): void {
   window.dispatchEvent(new CustomEvent(CUSTOM_APPEARANCE_EVENT, { detail: next }))
 }
 
+export function clearCustomAccent(): void {
+  const root = document.documentElement
+  root.style.removeProperty('--color-primary')
+  root.style.removeProperty('--color-primary-hover')
+  root.style.removeProperty('--color-ring')
+}
+
 export function applyCustomAppearance(cfg: CustomAppearance): void {
   const root = document.documentElement
 
@@ -66,10 +73,6 @@ export function applyCustomAppearance(cfg: CustomAppearance): void {
     root.style.setProperty('--color-primary', cfg.accentColor)
     root.style.setProperty('--color-primary-hover', `color-mix(in oklab, ${cfg.accentColor} 85%, black)`)
     root.style.setProperty('--color-ring', cfg.accentColor)
-  } else {
-    root.style.removeProperty('--color-primary')
-    root.style.removeProperty('--color-primary-hover')
-    root.style.removeProperty('--color-ring')
   }
 
   if (cfg.backgroundImage) {

@@ -177,12 +177,17 @@ impl OpenCodeSupervisor {
         }
 
         let mut cmd = tokio::process::Command::new("opencode");
+        let xdg_state = self.config.workspace_path.join(".opencode").join("state");
+        let xdg_config = self.config.workspace_path.join(".config");
         cmd.arg("serve")
             .arg("--hostname")
             .arg(&self.config.opencode_host)
             .arg("--port")
             .arg(self.config.opencode_port.to_string())
             .current_dir(&self.config.workspace_path)
+            .env("XDG_DATA_HOME", &xdg_state)
+            .env("XDG_STATE_HOME", &xdg_state)
+            .env("XDG_CONFIG_HOME", &xdg_config)
             .kill_on_drop(true);
 
         if let Some(pw) = resolve_opencode_password(&self.config, &self.db).await {
@@ -772,7 +777,7 @@ async fn forward_to_opencode(state: &AppState, req: Request<Body>) -> AppResult<
         }
         if matches!(
             lower.as_str(),
-            "host" | "connection" | "content-length" | "cookie" | "authorization"
+            "host" | "connection" | "content-length" | "cookie" | "authorization" | "accept-encoding"
         ) {
             continue;
         }

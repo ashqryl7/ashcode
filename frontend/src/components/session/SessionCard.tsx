@@ -62,15 +62,15 @@ export const SessionCard = ({
       </div>
       <div ref={cardRef} style={swipeStyles}>
         <Card
-          className={`p-2 cursor-pointer transition-all overflow-hidden ${
+          className={`p-2.5 sm:p-3 cursor-pointer transition-[transform,background-color,border-color,box-shadow] duration-150 ease-out hover:-translate-y-[1px] active:scale-[0.99] overflow-hidden ${
             isOpen
               ? "rounded-none"
               : "rounded-r-lg"
           } ${
             isSelected
-              ? "border-primary shadow-lg shadow-primary/30 bg-accent"
-              : "bg-card border-border hover:bg-accent hover:border-border"
-          } hover:shadow-lg`}
+              ? "border-primary shadow-md shadow-primary/20 bg-accent"
+              : "bg-card border-border hover:bg-card-hover hover:border-foreground/15"
+          } hover:shadow-md`}
           onClick={() => {
             if (!isOpen) {
               if (manageMode) {

@@ -12,6 +12,7 @@ import { SessionAutomationSettings } from './SessionAutomationSettings'
 import { WalkthroughSettings } from './WalkthroughSettings'
 import {
   ACCENT_PRESETS,
+  clearCustomAccent,
   DEFAULT_CUSTOM_APPEARANCE,
   loadCustomAppearance,
   saveCustomAppearance,
@@ -240,6 +241,7 @@ export function GeneralSettings() {
             size="sm"
             onClick={() => {
               setBgInput('')
+              clearCustomAccent()
               setCustomApp(DEFAULT_CUSTOM_APPEARANCE)
               saveCustomAppearance(DEFAULT_CUSTOM_APPEARANCE)
             }}
@@ -262,7 +264,10 @@ export function GeneralSettings() {
                 <button
                   key={preset.id}
                   type="button"
-                  onClick={() => updateCustomApp({ accentColor: preset.color || null })}
+                  onClick={() => {
+                    if (!preset.color) clearCustomAccent()
+                    updateCustomApp({ accentColor: preset.color || null })
+                  }}
                   className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-[transform,border-color,background-color] duration-150 hover:-translate-y-[1px] active:scale-[0.98] ${
                     isSelected
                       ? 'border-primary bg-primary/10 text-foreground'
