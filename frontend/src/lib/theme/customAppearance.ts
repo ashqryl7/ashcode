@@ -1,4 +1,5 @@
 export interface CustomAppearance {
+  liquidGlass: boolean
   accentColor: string | null
   backgroundImage: string | null
   backgroundBlur: number
@@ -9,19 +10,20 @@ export const CUSTOM_APPEARANCE_STORAGE_KEY = 'ocm-custom-appearance'
 export const CUSTOM_APPEARANCE_EVENT = 'ocm-custom-appearance-change'
 
 export const DEFAULT_CUSTOM_APPEARANCE: CustomAppearance = {
-  accentColor: null,
-  backgroundImage: null,
-  backgroundBlur: 8,
-  backgroundDim: 78,
+  liquidGlass: true,
+  accentColor: '#8ab4f8',
+  backgroundImage: '/backgrounds/noir-rain.jpg',
+  backgroundBlur: 6,
+  backgroundDim: 72,
 }
 
 export const ACCENT_PRESETS: Array<{ id: string; label: string; color: string }> = [
+  { id: 'noir-rain', label: 'Noir Rain', color: '#8ab4f8' },
   { id: 'default', label: 'Theme Default', color: '' },
-  { id: 'blue', label: 'Electric Blue', color: '#3b82f6' },
-  { id: 'emerald', label: 'Emerald', color: '#10b981' },
-  { id: 'cyan', label: 'Cyan', color: '#06b6d4' },
-  { id: 'amber', label: 'Amber', color: '#f59e0b' },
-  { id: 'rose', label: 'Rose', color: '#f43f5e' },
+  { id: 'emerald', label: 'Emerald', color: '#34d399' },
+  { id: 'cyan', label: 'Ice Cyan', color: '#22d3ee' },
+  { id: 'amber', label: 'Amber', color: '#fbbf24' },
+  { id: 'rose', label: 'Crimson', color: '#fb7185' },
 ]
 
 export function loadCustomAppearance(): CustomAppearance {
@@ -30,11 +32,19 @@ export function loadCustomAppearance(): CustomAppearance {
     if (!raw) return DEFAULT_CUSTOM_APPEARANCE
     const parsed = JSON.parse(raw) as Partial<CustomAppearance>
     return {
-      accentColor: typeof parsed.accentColor === 'string' && parsed.accentColor ? parsed.accentColor : null,
+      liquidGlass: typeof parsed.liquidGlass === 'boolean' ? parsed.liquidGlass : true,
+      accentColor:
+        parsed.accentColor === null
+          ? null
+          : typeof parsed.accentColor === 'string' && parsed.accentColor
+            ? parsed.accentColor
+            : DEFAULT_CUSTOM_APPEARANCE.accentColor,
       backgroundImage:
-        typeof parsed.backgroundImage === 'string' && parsed.backgroundImage.trim()
-          ? parsed.backgroundImage.trim()
-          : null,
+        parsed.backgroundImage === null
+          ? null
+          : typeof parsed.backgroundImage === 'string' && parsed.backgroundImage.trim()
+            ? parsed.backgroundImage.trim()
+            : DEFAULT_CUSTOM_APPEARANCE.backgroundImage,
       backgroundBlur:
         typeof parsed.backgroundBlur === 'number'
           ? Math.max(0, Math.min(24, parsed.backgroundBlur))
@@ -61,18 +71,39 @@ export function saveCustomAppearance(next: CustomAppearance): void {
 
 export function clearCustomAccent(): void {
   const root = document.documentElement
-  root.style.removeProperty('--color-primary')
-  root.style.removeProperty('--color-primary-hover')
-  root.style.removeProperty('--color-ring')
+  for (const prop of [
+    '--color-primary',
+    '--color-primary-hover',
+    '--color-ring',
+    '--color-highlight',
+    '--color-info',
+    '--color-agent-build',
+    '--color-accent',
+    '--color-border',
+  ]) {
+    root.style.removeProperty(prop)
+  }
 }
 
 export function applyCustomAppearance(cfg: CustomAppearance): void {
   const root = document.documentElement
 
+  if (cfg.liquidGlass) {
+    root.setAttribute('data-liquid-glass', 'true')
+  } else {
+    root.removeAttribute('data-liquid-glass')
+  }
+
   if (cfg.accentColor) {
-    root.style.setProperty('--color-primary', cfg.accentColor)
-    root.style.setProperty('--color-primary-hover', `color-mix(in oklab, ${cfg.accentColor} 85%, black)`)
-    root.style.setProperty('--color-ring', cfg.accentColor)
+    const c = cfg.accentColor
+    root.style.setProperty('--color-primary', c)
+    root.style.setProperty('--color-primary-hover', `color-mix(in oklab, ${c} 82%, white)`)
+    root.style.setProperty('--color-ring', c)
+    root.style.setProperty('--color-highlight', c)
+    root.style.setProperty('--color-info', c)
+    root.style.setProperty('--color-agent-build', c)
+    root.style.setProperty('--color-accent', `color-mix(in oklab, ${c} 14%, #0b0d13)`)
+    root.style.setProperty('--color-border', `color-mix(in oklab, ${c} 22%, rgba(255, 255, 255, 0.10))`)
   }
 
   if (cfg.backgroundImage) {

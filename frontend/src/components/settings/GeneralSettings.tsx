@@ -240,7 +240,7 @@ export function GeneralSettings() {
             variant="ghost"
             size="sm"
             onClick={() => {
-              setBgInput('')
+              setBgInput(DEFAULT_CUSTOM_APPEARANCE.backgroundImage ?? '')
               clearCustomAccent()
               setCustomApp(DEFAULT_CUSTOM_APPEARANCE)
               saveCustomAppearance(DEFAULT_CUSTOM_APPEARANCE)
@@ -250,6 +250,20 @@ export function GeneralSettings() {
             <RotateCcw className="h-3.5 w-3.5" />
             Reset
           </Button>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 border-b border-border pb-4">
+          <div className="min-w-0 space-y-0.5">
+            <Label htmlFor="liquidGlass">Liquid Glass Surfaces</Label>
+            <p className="text-xs text-muted-foreground">
+              Translucent obsidian glass panels with specular highlights
+            </p>
+          </div>
+          <Switch
+            id="liquidGlass"
+            checked={customApp.liquidGlass}
+            onCheckedChange={(checked) => updateCustomApp({ liquidGlass: checked })}
+          />
         </div>
 
         {/* Custom Accent Color */}
@@ -317,6 +331,19 @@ export function GeneralSettings() {
               >
                 Apply URL
               </Button>
+              {customApp.backgroundImage && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setBgInput('')
+                    updateCustomApp({ backgroundImage: null })
+                  }}
+                >
+                  Clear
+                </Button>
+              )}
               <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-accent transition-colors">
                 <Upload className="h-3.5 w-3.5" />
                 Upload GIF/Img

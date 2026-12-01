@@ -43,8 +43,9 @@ import { RestartServerDialog } from '@/components/settings/RestartServerDialog'
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 1000 * 10,
-      refetchOnWindowFocus: true,
+      staleTime: 1000 * 15,
+      gcTime: 1000 * 60 * 2,
+      refetchOnWindowFocus: false,
     },
   },
 })
