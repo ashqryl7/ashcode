@@ -464,6 +464,9 @@ const MessageRow = memo(function MessageRow({
       )
     }
 
+    const hasTextSibling = message.content.some(
+      (part) => part.type === 'text' && part.text.trim().length > 0,
+    )
     const contentItems: AssistantContentItem[] = groupToolCalls && !simpleChatMode
       ? groupExplorationParts(message.content, showReasoning)
       : message.content.map((part) => ({ type: 'part', part }))
@@ -473,9 +476,13 @@ const MessageRow = memo(function MessageRow({
       : 0
 
     return (
-      <div className="flex flex-col group">
+      <div className="flex flex-col group ocm-message-enter">
         <div
-          className={`w-full rounded-lg p-1.5 bg-card/50 border border-border ${streaming ? 'animate-pulse-subtle' : ''}`}
+          className={`w-full rounded-lg p-1.5 bg-card/50 border transition-[border-color,box-shadow] duration-200 ${
+            streaming
+              ? 'border-primary/45 shadow-[0_0_20px_rgba(138,180,248,0.12)]'
+              : 'border-border'
+          }`}
         >
           <div className="flex items-center justify-between gap-2 mb-1">
             <div className="flex items-center gap-2">
@@ -485,6 +492,12 @@ const MessageRow = memo(function MessageRow({
               <span className="text-xs text-muted-foreground">
                 {new Date(message.time.created).toLocaleTimeString()}
               </span>
+              {streaming && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                  <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
+                  Streaming
+                </span>
+              )}
             </div>
           </div>
 
@@ -506,6 +519,8 @@ const MessageRow = memo(function MessageRow({
                     messageID={message.id}
                     directory={directory}
                     shellOutcome={shellOutcomeFor(item.part)}
+                    isStreaming={streaming && itemIndex === contentItems.length - 1}
+                    hasTextSibling={hasTextSibling}
                     onFileClick={onFileClick}
                     onChildSessionClick={onChildSessionClick}
                     onOpenWalkthrough={onOpenWalkthrough}

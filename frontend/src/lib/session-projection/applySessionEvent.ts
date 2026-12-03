@@ -201,19 +201,33 @@ function editText(
   edit: (text: AssistantText) => AssistantText,
 ): SessionMessageAssistant {
   const index = findLastIndex(assistant.content, (part) => part.type === 'text')
-  if (assistant.content[index]?.type !== 'text') return assistant
+  if (assistant.content[index]?.type !== 'text') {
+    const created: AssistantText = { type: 'text', text: '' }
+    return replaceContent(assistant, [...assistant.content, edit(created)])
+  }
   return editContentPart(assistant, index, edit)
 }
 
 function editReasoning(
   assistant: SessionMessageAssistant,
   edit: (reasoning: AssistantReasoning) => AssistantReasoning,
+  createdAt?: number,
 ): SessionMessageAssistant {
-  const index = findLastIndex(
+  let index = findLastIndex(
     assistant.content,
     (part) => part.type === 'reasoning' && !part.time?.completed,
   )
-  if (assistant.content[index]?.type !== 'reasoning') return assistant
+  if (assistant.content[index]?.type !== 'reasoning' && createdAt !== undefined) {
+    index = findLastIndex(assistant.content, (part) => part.type === 'reasoning')
+  }
+  if (assistant.content[index]?.type !== 'reasoning') {
+    const created: AssistantReasoning = {
+      type: 'reasoning',
+      text: '',
+      ...(createdAt !== undefined ? { time: { created: createdAt } } : {}),
+    }
+    return replaceContent(assistant, [...assistant.content, edit(created)])
+  }
   return editContentPart(assistant, index, edit)
 }
 
@@ -612,20 +626,28 @@ function applyEventToDraft(draft: TranscriptDraft, event: V2Event): void {
       return
     case 'session.reasoning.delta':
       replaceAssistant(draft, event.data.assistantMessageID, (assistant) =>
-        editReasoning(assistant, (reasoning) => ({
-          ...reasoning,
-          text: reasoning.text + event.data.delta,
-        })),
+        editReasoning(
+          assistant,
+          (reasoning) => ({
+            ...reasoning,
+            text: reasoning.text + event.data.delta,
+          }),
+          event.created,
+        ),
       )
       return
     case 'session.reasoning.ended':
       replaceAssistant(draft, event.data.assistantMessageID, (assistant) =>
-        editReasoning(assistant, (reasoning) => ({
-          ...reasoning,
-          text: event.data.text,
-          ...(event.data.state === undefined ? {} : { state: event.data.state }),
-          time: { created: reasoning.time?.created ?? event.created, completed: event.created },
-        })),
+        editReasoning(
+          assistant,
+          (reasoning) => ({
+            ...reasoning,
+            text: event.data.text,
+            ...(event.data.state === undefined ? {} : { state: event.data.state }),
+            time: { created: reasoning.time?.created ?? event.created, completed: event.created },
+          }),
+          event.created,
+        ),
       )
       return
     case 'session.tool.input.started':

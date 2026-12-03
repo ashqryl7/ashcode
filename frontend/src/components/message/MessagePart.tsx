@@ -14,22 +14,30 @@ interface MessagePartProps {
   messageID?: string
   directory?: string
   shellOutcome?: ShellNoticeOutcome
+  isStreaming?: boolean
+  hasTextSibling?: boolean
   onFileClick?: (filePath: string, lineNumber?: number) => void
   onChildSessionClick?: (sessionId: string) => void
   onOpenWalkthrough?: (source?: WalkthroughSource) => void
 }
 
-export const MessagePart = memo(function MessagePart({ part, messageID, directory, shellOutcome, onFileClick, onChildSessionClick, onOpenWalkthrough }: MessagePartProps) {
+export const MessagePart = memo(function MessagePart({ part, messageID, directory, shellOutcome, isStreaming = false, hasTextSibling = true, onFileClick, onChildSessionClick, onOpenWalkthrough }: MessagePartProps) {
   const { preferences } = useSettings()
   const simpleChatMode = preferences?.simpleChatMode ?? false
   const showReasoning = preferences?.showReasoning ?? true
 
   switch (part.type) {
     case 'text':
-      return <TextPart text={part.text} onFileClick={onFileClick} />
+      return <TextPart text={part.text} isStreaming={isStreaming} onFileClick={onFileClick} />
     case 'reasoning':
       if (simpleChatMode || !showReasoning) return null
-      return <ReasoningPart text={part.text} />
+      return (
+        <ReasoningPart
+          text={part.text}
+          isStreaming={isStreaming || !part.time?.completed}
+          hasTextSibling={hasTextSibling}
+        />
+      )
     case 'tool':
       if (simpleChatMode && part.name !== 'subagent') return null
       return (

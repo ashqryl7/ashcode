@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useId, useCallback } from 'react'
+import React, { useEffect, useState, useId, useCallback, useDeferredValue } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Maximize2, X, AlertCircle } from 'lucide-react'
@@ -9,6 +9,7 @@ import { markdownRehypePlugins } from '@/lib/markdownRehypePlugins'
 
 interface TextPartProps {
   text: string
+  isStreaming?: boolean
   onFileClick?: (filePath: string) => void
 }
 
@@ -190,7 +191,9 @@ function isMermaidBlockComplete(text: string): boolean {
   return false
 }
 
-export const TextPart = React.memo(function TextPart({ text, onFileClick }: TextPartProps) {
+export const TextPart = React.memo(function TextPart({ text, isStreaming = false, onFileClick }: TextPartProps) {
+  const deferredText = useDeferredValue(text)
+  const renderText = isStreaming ? deferredText : text
   const mermaidComplete = React.useMemo(() => {
     return text ? isMermaidBlockComplete(text) : false
   }, [text])
@@ -262,19 +265,20 @@ export const TextPart = React.memo(function TextPart({ text, onFileClick }: Text
     [mermaidComplete, onFileClick],
   )
 
-  if (!text || text.trim() === '') {
+  if (!renderText || renderText.trim() === '') {
     return null
   }
 
   return (
-    <div className="prose prose-invert prose-enhanced max-w-none text-foreground overflow-hidden break-words leading-snug">
+    <div className={`prose prose-invert prose-enhanced max-w-none text-foreground overflow-hidden break-words leading-snug ${isStreaming ? 'ocm-streaming-text' : ''}`}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={markdownRehypePlugins}
         components={components}
       >
-        {text}
+        {renderText}
       </ReactMarkdown>
+      {isStreaming && <span className="ocm-stream-cursor" aria-hidden="true" />}
     </div>
   )
 })

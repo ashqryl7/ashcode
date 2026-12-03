@@ -4,13 +4,16 @@ import { ChevronRight, Sparkles } from 'lucide-react'
 interface ReasoningPartProps {
   text: string
   isStreaming?: boolean
+  hasTextSibling?: boolean
 }
 
 export const ReasoningPart = memo(function ReasoningPart({
   text,
   isStreaming = false,
+  hasTextSibling = true,
 }: ReasoningPartProps) {
-  const [expanded, setExpanded] = useState(false)
+  const [userExpanded, setUserExpanded] = useState<boolean | null>(null)
+  const expanded = userExpanded ?? (isStreaming || !hasTextSibling)
 
   const stats = useMemo(() => {
     const trimmed = text.trim()
@@ -25,10 +28,16 @@ export const ReasoningPart = memo(function ReasoningPart({
   if (!text.trim()) return null
 
   return (
-    <div className="my-2 rounded-xl border border-border/80 bg-card/75 backdrop-blur-sm overflow-hidden transition-[border-color,background-color] duration-150 hover:border-border">
+    <div
+      className={`my-2 rounded-xl border bg-card/75 backdrop-blur-sm overflow-hidden transition-[border-color,background-color,box-shadow] duration-200 ${
+        isStreaming
+          ? 'border-primary/40 shadow-[0_0_16px_rgba(138,180,248,0.12)]'
+          : 'border-border/80 hover:border-border'
+      }`}
+    >
       <button
         type="button"
-        onClick={() => setExpanded((prev) => !prev)}
+        onClick={() => setUserExpanded(!expanded)}
         aria-expanded={expanded}
         className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left transition-colors duration-150 hover:bg-accent/50"
       >
@@ -42,7 +51,7 @@ export const ReasoningPart = memo(function ReasoningPart({
               isStreaming ? 'shine-loading' : 'text-foreground'
             }`}
           >
-            {isStreaming ? 'Thinking…' : 'Thought process'}
+            {isStreaming ? 'Thinking…' : !hasTextSibling ? 'Thought output' : 'Thought process'}
           </span>
 
           {!expanded && stats.preview && (
@@ -71,6 +80,7 @@ export const ReasoningPart = memo(function ReasoningPart({
         <div className="overflow-hidden">
           <div className="border-t border-border/60 bg-background/40 px-4 py-3 text-xs sm:text-[13px] leading-relaxed text-muted-foreground whitespace-pre-wrap font-mono max-h-96 overflow-y-auto">
             {text.trim()}
+            {isStreaming && <span className="ocm-stream-cursor" aria-hidden="true" />}
           </div>
         </div>
       </div>
