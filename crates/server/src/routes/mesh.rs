@@ -18,10 +18,13 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, RwLock};
 use uuid::Uuid;
 
 struct ConnectedNode {
+    conn_id: u64,
     tx: mpsc::Sender<String>,
     metrics: Option<Value>,
 }
@@ -32,6 +35,7 @@ struct PendingDownload {
 }
 
 pub struct MeshHub {
+    next_conn_id: AtomicU64,
     nodes: RwLock<HashMap<String, ConnectedNode>>,
     pending_rpc: RwLock<HashMap<String, oneshot::Sender<Value>>>,
     pending_downloads: RwLock<HashMap<String, PendingDownload>>,
@@ -41,6 +45,7 @@ pub struct MeshHub {
 impl MeshHub {
     pub fn new() -> Self {
         Self {
+            next_conn_id: AtomicU64::new(1),
             nodes: RwLock::new(HashMap::new()),
             pending_rpc: RwLock::new(HashMap::new()),
             pending_downloads: RwLock::new(HashMap::new()),
@@ -771,21 +776,45 @@ async fn handle_agent_socket(socket: WebSocket, state: AppState) {
         return;
     }
 
+    let conn_id = state.mesh_hub.next_conn_id.fetch_add(1, Ordering::Relaxed);
     let (tx, mut rx) = mpsc::channel::<String>(256);
     state.mesh_hub.nodes.write().await.insert(
         node_id.clone(),
-        ConnectedNode { tx, metrics: None },
+        ConnectedNode {
+            conn_id,
+            tx: tx.clone(),
+            metrics: None,
+        },
     );
 
     let send_task = tokio::spawn(async move {
-        while let Some(msg) = rx.recv().await {
-            if sink.send(Message::Text(msg.into())).await.is_err() {
-                break;
+        let mut ping_interval = tokio::time::interval(Duration::from_secs(25));
+        ping_interval.tick().await;
+        loop {
+            tokio::select! {
+                maybe_msg = rx.recv() => {
+                    match maybe_msg {
+                        Some(msg) => {
+                            if sink.send(Message::Text(msg.into())).await.is_err() {
+                                break;
+                            }
+                        }
+                        None => break,
+                    }
+                }
+                _ = ping_interval.tick() => {
+                    if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
+                        break;
+                    }
+                }
             }
         }
     });
 
     while let Some(Ok(msg)) = stream.next().await {
+        if matches!(msg, Message::Close(_)) {
+            break;
+        }
         let Message::Text(txt) = msg else {
             continue;
         };
@@ -796,10 +825,24 @@ async fn handle_agent_socket(socket: WebSocket, state: AppState) {
         match t {
             "stat" => {
                 let metrics = val.get("metrics").cloned().unwrap_or(val.clone());
-                if let Some(node) = state.mesh_hub.nodes.write().await.get_mut(&node_id) {
-                    node.metrics = Some(metrics);
+                {
+                    let mut nodes = state.mesh_hub.nodes.write().await;
+                    if let Some(node) = nodes.get_mut(&node_id) {
+                        if node.conn_id == conn_id {
+                            node.metrics = Some(metrics);
+                        }
+                    } else {
+                        nodes.insert(
+                            node_id.clone(),
+                            ConnectedNode {
+                                conn_id,
+                                tx: tx.clone(),
+                                metrics: Some(metrics),
+                            },
+                        );
+                    }
                 }
-                let _ = sqlx::query("UPDATE mesh_nodes SET last_seen = ? WHERE id = ?")
+                let _ = sqlx::query("UPDATE mesh_nodes SET status = 'online', last_seen = ? WHERE id = ?")
                     .bind(Utc::now().timestamp_millis())
                     .bind(&node_id)
                     .execute(&state.db)
@@ -857,10 +900,20 @@ async fn handle_agent_socket(socket: WebSocket, state: AppState) {
     }
 
     send_task.abort();
-    state.mesh_hub.nodes.write().await.remove(&node_id);
-    let _ = sqlx::query("UPDATE mesh_nodes SET status = 'offline', last_seen = ? WHERE id = ?")
-        .bind(Utc::now().timestamp_millis())
-        .bind(&node_id)
-        .execute(&state.db)
-        .await;
+    let removed_current = {
+        let mut nodes = state.mesh_hub.nodes.write().await;
+        if nodes.get(&node_id).map(|n| n.conn_id) == Some(conn_id) {
+            nodes.remove(&node_id);
+            true
+        } else {
+            false
+        }
+    };
+    if removed_current {
+        let _ = sqlx::query("UPDATE mesh_nodes SET status = 'offline', last_seen = ? WHERE id = ?")
+            .bind(Utc::now().timestamp_millis())
+            .bind(&node_id)
+            .execute(&state.db)
+            .await;
+    }
 }
