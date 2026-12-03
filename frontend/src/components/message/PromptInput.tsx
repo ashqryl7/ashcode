@@ -1064,7 +1064,7 @@ if (isIOS && isSecureContext && navigator.clipboard && navigator.clipboard.read)
       }
     }
     
-    if (e.key === 'Enter' && !e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey || (!e.shiftKey && (isMobile || isExactCommandPrompt(prompt))))) {
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey || !e.shiftKey)) {
       e.preventDefault()
       if (isMobile) {
         textareaRef.current?.blur()

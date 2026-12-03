@@ -478,12 +478,13 @@ const MessageRow = memo(function MessageRow({
     return (
       <div className="flex flex-col group ocm-message-enter">
         <div
-          className={`w-full rounded-lg p-1.5 bg-card/50 border transition-[border-color,box-shadow] duration-200 ${
+          className={`relative overflow-hidden w-full rounded-lg p-1.5 bg-card/50 border transition-[border-color,box-shadow] duration-200 ${
             streaming
               ? 'border-primary/45 shadow-[0_0_20px_rgba(138,180,248,0.12)]'
               : 'border-border'
           }`}
         >
+          {streaming && <div className="ocm-stream-bar" aria-hidden="true" />}
           <div className="flex items-center justify-between gap-2 mb-1">
             <div className="flex items-center gap-2">
               <span className="text-xs font-medium text-muted-foreground">

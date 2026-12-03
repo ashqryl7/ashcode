@@ -710,6 +710,55 @@ input:-webkit-autofill:active {
   animation: ocm-cursor-blink 900ms ease-in-out infinite;
 }
 
+@keyframes ocm-stream-reveal {
+  from {
+    opacity: 0.65;
+    transform: translate3d(0, 2px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.ocm-streaming-text > :last-child {
+  animation: ocm-stream-reveal 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes ocm-stream-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.ocm-stream-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  overflow: hidden;
+  background: color-mix(in oklab, var(--color-primary) 16%, transparent);
+  pointer-events: none;
+}
+
+.ocm-stream-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklab, var(--color-primary) 90%, white 10%),
+    transparent
+  );
+  animation: ocm-stream-shimmer 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 .ocm-custom-bg {
   display: none;
 }
@@ -782,6 +831,8 @@ html[data-liquid-glass="true"] .bg-card:hover {
   .ocm-route-enter,
   .ocm-message-enter,
   .ocm-stream-cursor,
+  .ocm-streaming-text > :last-child,
+  .ocm-stream-bar::after,
   .shine-loading {
     animation: none !important;
   }
