@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # VPS Agent installer (supports both systemd and non-systemd environments) - run via:
-#   curl -fsSL https://code.ashqryl.xyz/agent/install.sh | bash -s -- --server https://code.ashqryl.xyz --code XXXX-XXXX [--name my-vps]
+#   curl -fsSL https://your-server.example.com/agent/install.sh | bash -s -- --server https://your-server.example.com --code XXXX-XXXX [--name my-vps]
 set -euo pipefail
 
 SERVER=""
