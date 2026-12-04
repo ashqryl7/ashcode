@@ -1,10 +1,70 @@
+import { useState } from "react";
 import { useNotifications } from "@/hooks/useNotifications";
-import { Loader2, BellOff, Trash2, Send, Monitor } from "lucide-react";
+import { Loader2, BellOff, BellRing, Trash2, Send, Monitor, Volume2 } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { showToast } from "@/lib/toast";
+import { notifySessionFinished, unlockAudioContext } from "@/lib/completionSound";
 import { formatDistanceToNow } from "date-fns";
+
+function BrowserAlertCard() {
+  const [perm, setPerm] = useState<NotificationPermission | "unsupported">(
+    typeof Notification !== "undefined" ? Notification.permission : "unsupported"
+  );
+
+  const requestPerm = async () => {
+    unlockAudioContext();
+    if (typeof Notification === "undefined") return;
+    try {
+      const result = await Notification.requestPermission();
+      setPerm(result);
+      if (result === "granted") {
+        notifySessionFinished("Browser alerts enabled");
+      }
+    } catch {
+      showToast.error("Could not request notification permission");
+    }
+  };
+
+  return (
+    <div className="bg-card border border-border rounded-lg p-6 mb-4 space-y-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-foreground flex items-center gap-2">
+            <Volume2 className="h-4 w-4 text-primary" />
+            Completion Sound &amp; Browser Alerts
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Plays a chime and sends a native browser notification (Brave/Chrome/OS) when a response finishes.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {perm === "default" && (
+            <Button size="sm" variant="outline" onClick={() => void requestPerm()}>
+              <BellRing className="h-4 w-4 mr-1.5" />
+              Allow Browser Alerts
+            </Button>
+          )}
+          <Button
+            size="sm"
+            onClick={() => {
+              unlockAudioContext();
+              notifySessionFinished("Test notification");
+            }}
+          >
+            <Volume2 className="h-4 w-4 mr-1.5" />
+            Test Sound &amp; Alert
+          </Button>
+        </div>
+      </div>
+      <div className="text-xs text-muted-foreground">
+        Browser notification status:{" "}
+        <span className="font-medium text-foreground">{perm}</span>
+      </div>
+    </div>
+  );
+}
 
 export function NotificationSettings() {
   const {
@@ -26,15 +86,18 @@ export function NotificationSettings() {
 
   if (!isSupported) {
     return (
-      <div className="bg-card border border-border rounded-lg p-6">
-        <h2 className="text-lg font-semibold text-foreground mb-4">
-          Push Notifications
-        </h2>
-        <div className="flex items-center gap-3 text-muted-foreground">
-          <BellOff className="h-5 w-5" />
-          <p className="text-sm">
-            Push notifications are not supported in this browser.
-          </p>
+      <div>
+        <BrowserAlertCard />
+        <div className="bg-card border border-border rounded-lg p-6">
+          <h2 className="text-lg font-semibold text-foreground mb-4">
+            Push Notifications
+          </h2>
+          <div className="flex items-center gap-3 text-muted-foreground">
+            <BellOff className="h-5 w-5" />
+            <p className="text-sm">
+              Push notifications are not supported in this browser.
+            </p>
+          </div>
         </div>
       </div>
     );
@@ -42,16 +105,19 @@ export function NotificationSettings() {
 
   if (!isAvailable) {
     return (
-      <div className="bg-card border border-border rounded-lg p-6">
-        <h2 className="text-lg font-semibold text-foreground mb-4">
-          Push Notifications
-        </h2>
-        <div className="flex items-center gap-3 text-muted-foreground">
-          <BellOff className="h-5 w-5" />
-          <p className="text-sm">
-            Push notifications are not configured on the server. Set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY environment
-            variables to enable.
-          </p>
+      <div>
+        <BrowserAlertCard />
+        <div className="bg-card border border-border rounded-lg p-6">
+          <h2 className="text-lg font-semibold text-foreground mb-4">
+            Push Notifications
+          </h2>
+          <div className="flex items-center gap-3 text-muted-foreground">
+            <BellOff className="h-5 w-5" />
+            <p className="text-sm">
+              Push notifications are not configured on the server. Set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY environment
+              variables to enable background web push.
+            </p>
+          </div>
         </div>
       </div>
     );

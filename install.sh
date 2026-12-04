@@ -1,34 +1,120 @@
 #!/usr/bin/env bash
-# AshCode Installer
-# Usage: curl -fsSL https://raw.githubusercontent.com/ashqryl/Ash-Code/main/install.sh | bash
+# AshCode Universal Installer
+# Automatically installs missing dependencies (Node.js, pnpm, Rust, OpenCode, build tools),
+# clones & builds AshCode, and configures systemd or a non-systemd background runner.
+#
+# Usage:
+#   curl -fsSL https://raw.githubusercontent.com/ashqryl/Ash-Code/main/install.sh | bash
 set -euo pipefail
 
 REPO_URL="${ASHCODE_REPO:-https://github.com/ashqryl/Ash-Code.git}"
 INSTALL_DIR="${ASHCODE_DIR:-$HOME/ashcode}"
 
-echo ">> Checking prerequisites..."
-for cmd in git curl node pnpm cargo; do
-  if ! command -v "$cmd" >/dev/null 2>&1; then
-    echo "Error: '$cmd' is required but not installed." >&2
+SUDO=""
+if [ "$(id -u)" != "0" ] && command -v sudo >/dev/null 2>&1; then
+  SUDO="sudo"
+fi
+
+install_sys_packages() {
+  local pkgs=("$@")
+  if command -v apt-get >/dev/null 2>&1; then
+    $SUDO apt-get update -qq
+    DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y -qq "${pkgs[@]}"
+  elif command -v dnf >/dev/null 2>&1; then
+    $SUDO dnf install -y -q "${pkgs[@]}"
+  elif command -v yum >/dev/null 2>&1; then
+    $SUDO yum install -y -q "${pkgs[@]}"
+  elif command -v apk >/dev/null 2>&1; then
+    $SUDO apk add --no-cache "${pkgs[@]}"
+  elif command -v pacman >/dev/null 2>&1; then
+    $SUDO pacman -Sy --noconfirm "${pkgs[@]}"
+  fi
+}
+
+echo ">> [1/6] Checking base system tools..."
+NEED_BASE=0
+for cmd in git curl cc pkg-config; do
+  command -v "$cmd" >/dev/null 2>&1 || NEED_BASE=1
+done
+if [ "$NEED_BASE" = "1" ]; then
+  echo ">> Installing base build tools (git, curl, compiler, openssl headers)..."
+  if command -v apt-get >/dev/null 2>&1; then
+    install_sys_packages git curl ca-certificates build-essential pkg-config libssl-dev openssl
+  elif command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then
+    install_sys_packages git curl ca-certificates gcc gcc-c++ make pkgconfig openssl-devel openssl
+  elif command -v apk >/dev/null 2>&1; then
+    install_sys_packages git curl ca-certificates build-base pkgconfig openssl-dev openssl bash
+  elif command -v pacman >/dev/null 2>&1; then
+    install_sys_packages git curl ca-certificates base-devel pkgconf openssl
+  fi
+fi
+
+echo ">> [2/6] Checking Node.js & pnpm..."
+NEED_NODE=1
+if command -v node >/dev/null 2>&1; then
+  NODE_MAJOR=$(node -v | sed 's/^v\([0-9]*\).*/\1/')
+  if [ "${NODE_MAJOR:-0}" -ge 20 ]; then
+    NEED_NODE=0
+  fi
+fi
+
+if [ "$NEED_NODE" = "1" ]; then
+  echo ">> Installing Node.js 22 LTS..."
+  if command -v apt-get >/dev/null 2>&1; then
+    curl -fsSL https://deb.nodesource.com/setup_22.x | $SUDO bash -
+    $SUDO apt-get install -y -qq nodejs
+  elif command -v dnf >/dev/null 2>&1; then
+    curl -fsSL https://rpm.nodesource.com/setup_22.x | $SUDO bash -
+    $SUDO dnf install -y -q nodejs
+  elif command -v apk >/dev/null 2>&1; then
+    install_sys_packages nodejs npm
+  elif command -v pacman >/dev/null 2>&1; then
+    install_sys_packages nodejs npm
+  else
+    echo "Error: Unsupported package manager for automatic Node.js install. Please install Node.js 20+." >&2
     exit 1
   fi
-done
+fi
 
+if ! command -v pnpm >/dev/null 2>&1; then
+  echo ">> Installing pnpm..."
+  if command -v corepack >/dev/null 2>&1; then
+    $SUDO corepack enable >/dev/null 2>&1 || true
+    corepack prepare pnpm@latest --activate >/dev/null 2>&1 || npm install -g pnpm
+  else
+    $SUDO npm install -g pnpm
+  fi
+fi
+
+echo ">> [3/6] Checking Rust toolchain..."
+if ! command -v cargo >/dev/null 2>&1; then
+  echo ">> Installing Rust via rustup..."
+  curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+fi
+if [ -f "$HOME/.cargo/env" ]; then
+  # shellcheck disable=SC1091
+  . "$HOME/.cargo/env"
+fi
+
+echo ">> [4/6] Checking OpenCode CLI..."
+if ! command -v opencode >/dev/null 2>&1; then
+  echo ">> Installing OpenCode CLI..."
+  curl -fsSL https://opencode.ai/install | bash || $SUDO npm install -g opencode-ai@latest || true
+  export PATH="$HOME/.opencode/bin:$HOME/.local/bin:$PATH"
+fi
+
+echo ">> [5/6] Cloning/updating AshCode in $INSTALL_DIR..."
 if [ -d "$INSTALL_DIR/.git" ]; then
-  echo ">> Updating existing AshCode checkout in $INSTALL_DIR..."
   git -C "$INSTALL_DIR" pull --ff-only
 else
-  echo ">> Cloning AshCode into $INSTALL_DIR..."
   git clone --depth 1 "$REPO_URL" "$INSTALL_DIR"
 fi
 
 cd "$INSTALL_DIR"
 
-echo ">> Installing JS dependencies & building frontend..."
+echo ">> [6/6] Building frontend & Rust single binary..."
 pnpm install
 pnpm --filter frontend build
-
-echo ">> Building AshCode Rust release binary..."
 cargo build --release
 
 mkdir -p "$INSTALL_DIR/data" "$INSTALL_DIR/workspace"
@@ -43,6 +129,8 @@ WORKSPACE_PATH=$INSTALL_DIR/workspace
 OPENCODE_HOST=127.0.0.1
 OPENCODE_PORT=5551
 AUTH_SECRET=$SECRET
+ASHCODE_AUTO_UPDATE=true
+ASHCODE_UPDATE_INTERVAL_SECS=1800
 EOF
   chmod 600 "$INSTALL_DIR/.env"
   echo ">> Created $INSTALL_DIR/.env"
@@ -61,6 +149,7 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=$INSTALL_DIR
 EnvironmentFile=$INSTALL_DIR/.env
+Environment=PATH=$HOME/.cargo/bin:$HOME/.opencode/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ExecStart=$BIN_PATH
 Restart=always
 RestartSec=3
@@ -70,10 +159,25 @@ WantedBy=multi-user.target
 EOF
   systemctl daemon-reload
   systemctl enable --now ashcode.service
-  echo ">> AshCode installed and started via systemd (ashcode.service) on port 3001."
+  echo ">> AshCode installed and started via systemd (ashcode.service) on http://0.0.0.0:3001"
 else
-  echo ""
-  echo ">> AshCode built successfully!"
-  echo ">> Start it with:"
-  echo "   cd $INSTALL_DIR && set -a && . ./.env && set +a && $BIN_PATH"
+  cat > "$INSTALL_DIR/ashcode-run" <<EOF
+#!/usr/bin/env sh
+set -a
+. "$INSTALL_DIR/.env"
+set +a
+export PATH="$HOME/.cargo/bin:$HOME/.opencode/bin:\$PATH"
+while true; do
+  "$BIN_PATH"
+  sleep 3
+done
+EOF
+  chmod 755 "$INSTALL_DIR/ashcode-run"
+  if [ -f "$INSTALL_DIR/ashcode.pid" ]; then
+    OLD_PID=$(cat "$INSTALL_DIR/ashcode.pid" 2>/dev/null || true)
+    [ -n "$OLD_PID" ] && kill "$OLD_PID" 2>/dev/null || true
+  fi
+  nohup "$INSTALL_DIR/ashcode-run" >"$INSTALL_DIR/ashcode.log" 2>&1 </dev/null &
+  echo $! > "$INSTALL_DIR/ashcode.pid"
+  echo ">> AshCode installed and started in background (PID $(cat "$INSTALL_DIR/ashcode.pid"), logs: $INSTALL_DIR/ashcode.log) on http://0.0.0.0:3001"
 fi

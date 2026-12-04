@@ -146,7 +146,7 @@ export function SettingsDialog() {
         >
          <DialogTitle className="sr-only">Settings</DialogTitle>
          <div className="hidden sm:flex sm:h-full sm:min-h-0 sm:flex-col">
-           <div className="flex h-12 shrink-0 items-center justify-between border-b border-border bg-background px-4">
+           <div className="flex h-12 shrink-0 items-center justify-between border-b border-border/70 bg-card/30 px-4">
              <h2 className="text-lg font-semibold text-foreground">Settings</h2>
              <Button
                variant="ghost"
