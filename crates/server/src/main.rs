@@ -7,6 +7,7 @@ mod frontend;
 mod opencode;
 mod routes;
 mod state;
+mod updater;
 
 use crate::auth::{auth_info_routes, auth_routes, require_auth};
 use crate::config::AppConfig;
@@ -89,6 +90,8 @@ async fn main() -> anyhow::Result<()> {
         logs,
         auth_rate_limit: Arc::new(Mutex::new(HashMap::new())),
     };
+
+    updater::spawn_auto_updater(state.clone());
 
     let trusted_origins: Vec<HeaderValue> = config
         .trusted_origins

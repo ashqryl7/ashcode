@@ -112,6 +112,10 @@ pub fn settings_routes() -> Router<AppState> {
             post(upload_background).layer(DefaultBodyLimit::max(50 * 1024 * 1024)),
         )
         .route("/background/{filename}", get(serve_background))
+        .route(
+            "/self-update",
+            get(crate::updater::get_update_status).post(crate::updater::trigger_self_update),
+        )
 }
 
 pub fn providers_routes() -> Router<AppState> {
