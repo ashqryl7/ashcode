@@ -22,6 +22,7 @@ import { VpsFilesDialog } from '@/components/vps/VpsFiles'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { showToast } from '@/lib/toast'
 
 function statusDotClass(vps: Vps): string {
   return vps.status === 'online'
@@ -68,16 +69,28 @@ function VpsCard({ vps }: { vps: Vps }) {
   const queryClient = useQueryClient()
   const [command, setCommand] = useState('')
   const [result, setResult] = useState<VpsExecResult | null>(null)
+  const [execError, setExecError] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   const [draftName, setDraftName] = useState(vps.name)
   const [filesOpen, setFilesOpen] = useState(false)
 
   const execMutation = useMutation({
     mutationFn: () => execOnVps(vps.id, command),
-    onSuccess: (r) => setResult(r),
+    onSuccess: (r) => {
+      setExecError(null)
+      setResult(r)
+    },
+    onError: (err) => {
+      const msg = err instanceof Error ? err.message : 'Command execution failed'
+      setExecError(msg)
+      showToast.error(msg)
+    },
   })
   const revokeMutation = useMutation({
     mutationFn: () => revokeVps(vps.id),
+    onError: (err) => {
+      showToast.error(err instanceof Error ? err.message : 'Failed to remove VPS')
+    },
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ['vps-list'] }),
   })
   const renameMutation = useMutation({
@@ -87,6 +100,9 @@ function VpsCard({ vps }: { vps: Vps }) {
         old ? old.map((n) => (n.id === vps.id ? { ...n, name: draftName } : n)) : old,
       )
       setEditing(false)
+    },
+    onError: (err) => {
+      showToast.error(err instanceof Error ? err.message : 'Failed to rename VPS')
     },
   })
 
@@ -222,12 +238,26 @@ function VpsCard({ vps }: { vps: Vps }) {
         </Button>
       </div>
 
+      {execError ? (
+        <div className="mt-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          {execError}
+        </div>
+      ) : null}
+
       {result ? (
-        <pre className="mt-3 max-h-64 overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap">
-          {result.timedOut
-            ? 'Command timed out.'
-            : [result.stdout, result.stderr].filter(Boolean).join('\n') || `(exit ${result.code ?? '?'}, no output, ${result.durationMs}ms)`}
-        </pre>
+        <div className="mt-3 rounded-lg border bg-muted/40 p-3">
+          <div className="mb-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
+            <span className={result.code === 0 ? 'text-success font-medium' : 'text-destructive font-medium'}>
+              {result.timedOut ? 'Timed out' : `exit ${result.code ?? '?'}`}
+            </span>
+            <span>{result.durationMs}ms</span>
+          </div>
+          <pre className="max-h-64 overflow-auto font-mono text-xs whitespace-pre-wrap">
+            {result.timedOut
+              ? 'Command timed out.'
+              : [result.stdout, result.stderr].filter(Boolean).join('\n') || '(no output)'}
+          </pre>
+        </div>
       ) : null}
 
       <VpsFilesDialog open={filesOpen} onOpenChange={setFilesOpen} vps={vps} />
@@ -244,7 +274,8 @@ export function VpsPage() {
   })
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-4 p-4">
+    <div className="h-full w-full overflow-y-auto pb-[calc(env(safe-area-inset-bottom)+72px)] sm:pb-6">
+    <div className="ocm-route-enter mx-auto w-full max-w-4xl space-y-4 p-4">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-semibold">VPS</h1>
@@ -287,6 +318,7 @@ export function VpsPage() {
       </div>
 
       <AddVpsDialog open={addOpen} onOpenChange={setAddOpen} />
+    </div>
     </div>
   )
 }
