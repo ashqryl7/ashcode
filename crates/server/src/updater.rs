@@ -4,8 +4,18 @@ use axum::extract::State;
 use axum::Json;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::process::Command;
+
+static UPDATE_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
+
+struct UpdateGuard;
+impl Drop for UpdateGuard {
+    fn drop(&mut self) {
+        UPDATE_IN_PROGRESS.store(false, Ordering::SeqCst);
+    }
+}
 
 fn auto_update_enabled() -> bool {
     matches!(
@@ -63,18 +73,31 @@ async fn run_cmd(dir: &Path, program: &str, args: &[&str]) -> anyhow::Result<Str
 
 async fn check_commits(repo_dir: &Path) -> anyhow::Result<(String, String, bool)> {
     let local = run_cmd(repo_dir, "git", &["rev-parse", "HEAD"]).await?;
-    let _ = run_cmd(repo_dir, "git", &["fetch", "origin", "main", "--quiet"]).await?;
-    let remote = run_cmd(repo_dir, "git", &["rev-parse", "origin/main"]).await?;
+    let ls = run_cmd(repo_dir, "git", &["ls-remote", "origin", "refs/heads/main"]).await?;
+    let remote = ls
+        .split_whitespace()
+        .next()
+        .unwrap_or(&local)
+        .to_string();
     Ok((local.clone(), remote.clone(), local != remote))
 }
 
-async fn apply_update_and_restart(state: &AppState, repo_dir: &Path) -> anyhow::Result<String> {
+async fn apply_update_and_restart(state: &AppState, repo_dir: &Path) -> anyhow::Result<Option<String>> {
+    if UPDATE_IN_PROGRESS
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Ok(None);
+    }
+    let _guard = UpdateGuard;
+
     let (_, remote, has_update) = check_commits(repo_dir).await?;
     if !has_update {
-        return Ok(remote);
+        return Ok(None);
     }
 
     tracing::info!("AshCode update available ({remote}); pulling and rebuilding...");
+    run_cmd(repo_dir, "git", &["fetch", "origin", "main", "--quiet"]).await?;
     run_cmd(repo_dir, "git", &["pull", "--ff-only", "origin", "main"]).await?;
     run_cmd(repo_dir, "pnpm", &["--filter", "frontend", "build"]).await?;
     run_cmd(repo_dir, "cargo", &["build", "--release"]).await?;
@@ -87,7 +110,7 @@ async fn apply_update_and_restart(state: &AppState, repo_dir: &Path) -> anyhow::
         std::process::exit(0);
     });
 
-    Ok(remote)
+    Ok(Some(remote))
 }
 
 pub fn spawn_auto_updater(state: AppState) {
@@ -147,20 +170,20 @@ pub async fn trigger_self_update(State(state): State<AppState>) -> AppResult<Jso
         ));
     };
 
-    let (local, remote, available) = check_commits(&repo_dir).await?;
-    if !available {
-        return Ok(Json(json!({
-            "updated": false,
-            "currentCommit": local,
-            "remoteCommit": remote,
-            "message": "AshCode is already up to date",
-        })));
+    match apply_update_and_restart(&state, &repo_dir).await? {
+        Some(new_sha) => Ok(Json(json!({
+            "updated": true,
+            "restarting": true,
+            "commit": new_sha,
+        }))),
+        None => {
+            let (local, remote, _) = check_commits(&repo_dir).await?;
+            Ok(Json(json!({
+                "updated": false,
+                "currentCommit": local,
+                "remoteCommit": remote,
+                "message": "AshCode is already up to date (or update already in progress)",
+            })))
+        }
     }
-
-    let new_sha = apply_update_and_restart(&state, &repo_dir).await?;
-    Ok(Json(json!({
-        "updated": true,
-        "restarting": true,
-        "commit": new_sha,
-    })))
 }
