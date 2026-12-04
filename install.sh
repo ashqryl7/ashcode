@@ -89,11 +89,16 @@ fi
 echo ">> [3/6] Checking Rust toolchain..."
 if ! command -v cargo >/dev/null 2>&1; then
   echo ">> Installing Rust via rustup..."
-  curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+  curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
 fi
 if [ -f "$HOME/.cargo/env" ]; then
   # shellcheck disable=SC1091
   . "$HOME/.cargo/env"
+fi
+if ! cargo --version >/dev/null 2>&1; then
+  echo ">> Configuring default Rust stable toolchain..."
+  rustup toolchain install stable --profile minimal
+  rustup default stable
 fi
 
 echo ">> [4/6] Checking OpenCode CLI..."
