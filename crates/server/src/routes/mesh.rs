@@ -575,8 +575,17 @@ async fn handle_mesh_terminal(
         }
     });
 
-    while let Some(Ok(Message::Text(txt))) = b_stream.next().await {
-        if let Ok(val) = serde_json::from_str::<Value>(&txt) {
+    while let Some(Ok(msg)) = b_stream.next().await {
+        if matches!(msg, Message::Close(_)) {
+            break;
+        }
+        let Message::Text(txt) = msg else {
+            continue;
+        };
+        if let Ok(mut val) = serde_json::from_str::<Value>(&txt) {
+            if let Some(obj) = val.as_object_mut() {
+                obj.entry("ptyId").or_insert_with(|| json!(pty_id));
+            }
             let _ = state.mesh_hub.send_to_node(&node_id, &val).await;
         }
     }
@@ -591,16 +600,19 @@ async fn handle_mesh_terminal(
 
 // === PUBLIC AGENT ROUTES ===
 
+const DEFAULT_INSTALL_SH: &str = include_str!("../../assets/mesh-install.sh");
+
 async fn serve_install_sh(State(state): State<AppState>) -> Response {
     let path = state.config.data_dir.join("mesh-agent").join("install.sh");
-    match tokio::fs::read_to_string(&path).await {
-        Ok(content) => Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "text/x-shellscript; charset=utf-8")
-            .body(Body::from(content))
-            .unwrap(),
-        Err(_) => (StatusCode::NOT_FOUND, "install.sh not found").into_response(),
-    }
+    let content = tokio::fs::read_to_string(&path)
+        .await
+        .unwrap_or_else(|_| DEFAULT_INSTALL_SH.to_string());
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/x-shellscript; charset=utf-8")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from(content))
+        .unwrap()
 }
 
 async fn serve_agent_binary(
@@ -614,15 +626,28 @@ async fn serve_agent_binary(
         return (StatusCode::BAD_REQUEST, "Invalid slug").into_response();
     }
     let path = state.config.data_dir.join("mesh-agent").join(&slug);
-    match tokio::fs::read(&path).await {
-        Ok(bytes) => Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "application/octet-stream")
-            .header(header::CONTENT_LENGTH, bytes.len())
-            .body(Body::from(bytes))
-            .unwrap(),
-        Err(_) => (StatusCode::NOT_FOUND, "Not found").into_response(),
+    let Ok(file) = tokio::fs::File::open(&path).await else {
+        return (StatusCode::NOT_FOUND, "Not found").into_response();
+    };
+    let len = file.metadata().await.map(|m| m.len()).ok();
+    let stream = futures_util::stream::try_unfold(file, |mut f| async move {
+        use tokio::io::AsyncReadExt;
+        let mut buf = vec![0u8; 64 * 1024];
+        let n = f.read(&mut buf).await?;
+        if n == 0 {
+            Ok::<_, std::io::Error>(None)
+        } else {
+            buf.truncate(n);
+            Ok(Some((bytes::Bytes::from(buf), f)))
+        }
+    });
+    let mut builder = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/octet-stream");
+    if let Some(len) = len {
+        builder = builder.header(header::CONTENT_LENGTH, len);
     }
+    builder.body(Body::from_stream(stream)).unwrap()
 }
 
 async fn agent_ws(State(state): State<AppState>, ws: WebSocketUpgrade) -> impl IntoResponse {
