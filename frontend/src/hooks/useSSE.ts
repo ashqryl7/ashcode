@@ -13,6 +13,7 @@ import {
 import { showToast } from '@/lib/toast'
 import { notifySessionFinished } from '@/lib/completionSound'
 import { useSendErrorStore } from '@/stores/sendErrorStore'
+import { useStreamStatsStore } from '@/stores/streamStatsStore'
 import { openCodeEventStream } from '@/lib/opencode-event-stream'
 import type { EventStreamSubscription } from '@/lib/opencode-event-stream'
 
@@ -78,6 +79,7 @@ export const useSSE = (directory?: string | string[], currentSessionId?: string)
     if (eventDirectory && directorySet.size > 0 && cacheDirectory !== eventDirectory) return
 
     const completeSession = (sid: string) => {
+      useStreamStatsStore.getState().finishTurn(sid)
       if (!busySessionsRef.current.delete(sid)) return
       const now = Date.now()
       if (now - (lastNotifiedAtRef.current.get(sid) ?? 0) <= 1500) return
@@ -126,6 +128,7 @@ export const useSSE = (directory?: string | string[], currentSessionId?: string)
         const sid = event.data.sessionID
         if (event.data.status.type === 'busy' || event.data.status.type === 'retry') {
           busySessionsRef.current.add(sid)
+          useStreamStatsStore.getState().startTurn(sid)
         } else if (event.data.status.type === 'idle') {
           completeSession(sid)
         }
@@ -134,6 +137,14 @@ export const useSSE = (directory?: string | string[], currentSessionId?: string)
 
       case 'session.execution.started':
         busySessionsRef.current.add(event.data.sessionID)
+        useStreamStatsStore.getState().startTurn(event.data.sessionID)
+        break
+
+      case 'session.text.delta':
+      case 'session.reasoning.delta':
+        if (event.data.sessionID) {
+          useStreamStatsStore.getState().recordDelta(event.data.sessionID, event.data.delta)
+        }
         break
 
       case 'session.execution.succeeded':

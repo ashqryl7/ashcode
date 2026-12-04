@@ -1,6 +1,7 @@
 import { showToast } from '@/lib/toast'
 
 let sharedAudioCtx: AudioContext | null = null
+let permissionRequestedThisSession = false
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null
@@ -18,8 +19,36 @@ function getAudioContext(): AudioContext | null {
 }
 
 /**
- * Plays a soft two-note ascending chime (E5 -> B5) inspired by Antigravity / OpenCode
- * when an assistant turn finishes.
+ * Unlocks Web Audio on a user gesture (e.g. clicking Send) so Brave/Chrome autoplay
+ * policies allow the completion chime when the response finishes later.
+ */
+export function unlockAudioContext(): void {
+  try {
+    getAudioContext()
+  } catch {
+    // Ignore audio context errors.
+  }
+}
+
+/**
+ * Requests browser (Brave/Chrome/OS) notification permission from a user gesture
+ * once per session when permission is still 'default'.
+ */
+export function ensureBrowserNotificationPermission(): void {
+  if (permissionRequestedThisSession) return
+  if (typeof Notification === 'undefined') return
+  if (Notification.permission !== 'default') return
+  permissionRequestedThisSession = true
+  try {
+    void Notification.requestPermission().catch(() => {})
+  } catch {
+    // Ignore permission errors in restricted browsers.
+  }
+}
+
+/**
+ * Plays a crisp, soft three-note ascending chime (E5 -> G#5 -> B5) inspired by
+ * Antigravity / OpenCode when an assistant turn finishes.
  */
 export function playCompletionSound(): void {
   try {
@@ -28,19 +57,20 @@ export function playCompletionSound(): void {
 
     const now = ctx.currentTime
     const notes = [
-      { freq: 659.25, start: 0, duration: 0.22, gain: 0.08 },
-      { freq: 987.77, start: 0.09, duration: 0.34, gain: 0.09 },
+      { freq: 659.25, start: 0, duration: 0.18, gain: 0.065 },
+      { freq: 830.61, start: 0.075, duration: 0.2, gain: 0.07 },
+      { freq: 987.77, start: 0.15, duration: 0.34, gain: 0.085 },
     ]
 
     for (const note of notes) {
       const osc = ctx.createOscillator()
       const gain = ctx.createGain()
 
-      osc.type = 'sine'
+      osc.type = 'triangle'
       osc.frequency.setValueAtTime(note.freq, now + note.start)
 
       gain.gain.setValueAtTime(0.0001, now + note.start)
-      gain.gain.exponentialRampToValueAtTime(note.gain, now + note.start + 0.018)
+      gain.gain.exponentialRampToValueAtTime(note.gain, now + note.start + 0.015)
       gain.gain.exponentialRampToValueAtTime(0.0001, now + note.start + note.duration)
 
       osc.connect(gain)
@@ -51,6 +81,35 @@ export function playCompletionSound(): void {
     }
   } catch {
     // Ignore audio context errors when autoplay is blocked by the browser.
+  }
+}
+
+async function sendBrowserNotification(title: string, body: string): Promise<void> {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+
+  const options: NotificationOptions = {
+    body,
+    icon: '/icons/ashcode-192.png',
+    badge: '/icons/badge-96x96.png',
+    tag: 'ashcode-session-complete',
+    silent: true,
+  }
+
+  try {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration()
+      if (reg) {
+        await reg.showNotification(title, options)
+        return
+      }
+    }
+    new Notification(title, options)
+  } catch {
+    try {
+      new Notification(title, options)
+    } catch {
+      // Ignore Notification constructor errors in restricted environments.
+    }
   }
 }
 
@@ -66,20 +125,5 @@ export function notifySessionFinished(sessionTitle?: string): void {
     duration: 4000,
   })
 
-  if (
-    typeof document !== 'undefined' &&
-    document.visibilityState !== 'visible' &&
-    typeof Notification !== 'undefined' &&
-    Notification.permission === 'granted'
-  ) {
-    try {
-      new Notification('AshCode — Response ready', {
-        body,
-        icon: '/icons/ashcode-192.png',
-        tag: 'ashcode-session-complete',
-      })
-    } catch {
-      // Ignore Notification constructor errors in restricted environments.
-    }
-  }
+  void sendBrowserNotification('AshCode — Response ready', body)
 }

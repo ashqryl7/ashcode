@@ -37,6 +37,7 @@ import { getNextPrimaryAgentId } from '@/lib/primaryAgents'
 import { getNextFavoriteModel } from '@/lib/favoriteModels'
 import { randomId } from '@/lib/utils'
 import { showToast } from '@/lib/toast'
+import { ensureBrowserNotificationPermission, unlockAudioContext } from '@/lib/completionSound'
 import { findModelInfo, isSameModelSelection } from '@opencode-manager/shared/opencode'
 import { isOpenSessionGoal } from '@opencode-manager/shared/schemas'
 import { useProviders } from '@/hooks/useProviders'
@@ -379,6 +380,9 @@ export const PromptInput = memo(forwardRef<PromptInputHandle, PromptInputProps>(
     if (!isModelReady) return
     if (!prompt.trim() && imageAttachments.length === 0) return
     if (startGoal.isPending) return
+
+    unlockAudioContext()
+    ensureBrowserNotificationPermission()
 
     pendingVoiceAutoSubmitRef.current = false
     setIsVoiceAutoSendPending(false)

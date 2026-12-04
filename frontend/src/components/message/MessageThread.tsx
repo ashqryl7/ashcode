@@ -474,6 +474,17 @@ const MessageRow = memo(function MessageRow({
     const totalTokens = message.tokens
       ? message.tokens.input + message.tokens.output + message.tokens.reasoning + message.tokens.cache.read
       : 0
+    const outputAndReasoning = message.tokens
+      ? message.tokens.output + message.tokens.reasoning
+      : 0
+    const durationSec =
+      message.time.completed && message.time.completed > message.time.created
+        ? (message.time.completed - message.time.created) / 1000
+        : 0
+    const msgTps =
+      outputAndReasoning > 0 && durationSec > 0
+        ? Math.min(999.9, outputAndReasoning / durationSec)
+        : null
 
     return (
       <div className="flex flex-col group ocm-message-enter">
@@ -540,8 +551,14 @@ const MessageRow = memo(function MessageRow({
             {message.error && <MessageError error={message.error} />}
           </div>
 
-          <div className="text-xs text-muted-foreground my-1 flex items-center gap-2">
-            {!(isFree) && <span>${(message.cost ?? 0).toFixed(4)} • {totalTokens} tokens</span>}
+          <div className="text-xs text-muted-foreground my-1 flex flex-wrap items-center gap-2 tabular-nums">
+            {(totalTokens > 0 || !isFree) && (
+              <span>
+                {totalTokens.toLocaleString()} tok
+                {msgTps ? ` • ${msgTps.toFixed(1)} t/s` : ''}
+                {!isFree ? ` • $${(message.cost ?? 0).toFixed(4)}` : ''}
+              </span>
+            )}
             <CopyButton content={messageTextContent} title="Copy message" />
             {messageTextContent && <TTSButton messageId={message.id} content={messageTextContent} />}
           </div>
