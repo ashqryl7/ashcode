@@ -97,9 +97,13 @@ if [ -f "$HOME/.cargo/env" ]; then
 fi
 if ! cargo --version >/dev/null 2>&1; then
   echo ">> Configuring default Rust stable toolchain..."
-  rustup toolchain install stable --profile minimal
-  rustup default stable
+  rustup toolchain install stable --profile minimal || true
+  rustup default stable || true
 fi
+if ! cargo --version >/dev/null 2>&1; then
+  export RUSTUP_TOOLCHAIN=stable
+fi
+cargo --version
 
 echo ">> [4/6] Checking OpenCode CLI..."
 if ! command -v opencode >/dev/null 2>&1; then
