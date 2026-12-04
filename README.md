@@ -1,50 +1,114 @@
-# AshCode
+<div align="center">
+  <img src="frontend/public/icons/ashcode-192.png" alt="AshCode Logo" width="96" height="96" />
+  <h1>AshCode</h1>
+  <p><strong>A fast, single-binary AI coding workspace &amp; multi-VPS manager powered by Rust and React.</strong></p>
 
-**AshCode** is a high-performance, self-hosted AI coding workspace and multi-VPS manager built with a **Rust (`axum` + `tokio` + `sqlx`)** backend and a **React + TypeScript + Tailwind CSS** Liquid Glass UI, packaged into a single static binary.
+  <p>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
+    <img src="https://img.shields.io/badge/Backend-Rust%20(Axum%20%2B%20SQLite)-orange.svg" alt="Rust Backend" />
+    <img src="https://img.shields.io/badge/Frontend-React%2019%20%2B%20Tailwind-61dafb.svg" alt="React Frontend" />
+    <img src="https://img.shields.io/badge/Packaging-Single%20Static%20Binary-success.svg" alt="Single Binary" />
+  </p>
+</div>
+
+---
+
+**AshCode** is a high-performance, self-hosted web workspace for [OpenCode](https://opencode.ai) and remote Linux VPS management. Built from the ground up with a native **Rust (`axum` + `tokio` + `sqlx`)** backend that embeds the entire **React + TypeScript** frontend into a single static binary, AshCode delivers low memory usage, real-time SSE streaming, interactive PTY terminals, and a Liquid Glass Noir UI.
 
 ## Features
 
-- **Single Static Binary:** Embeds the built React frontend directly into the Rust binary via `rust-embed` with zero runtime Node/Bun dependency.
-- **OpenCode Supervisor & Streaming Proxy:** Supervises `opencode serve`, proxies HTTP/WebSocket traffic, and aggregates V2 SSE streams for real-time token streaming.
-- **Liquid Glass Noir UI:** Frosted glass panels, customizable accent themes, custom background pictures (`.png`/`.jpg`/`.webp`), smooth streaming animations, and Antigravity-style collapsible reasoning previews.
-- **Live Telemetry & Alerts:** Real-time context window usage bar, token/sec (TPS) speed meter, session cost tracking, synthesized completion chime, and native browser notifications.
-- **Multi-VPS Mesh Hub:** Attach any Linux VPS or container (with or without `systemd`/`systemctl`) using a one-line enroll command — works behind NAT without a public IP, with live metrics, quick commands, file browser, and interactive PTY terminal.
-- **Git, Files & Schedules:** Multi-repo management, worktrees, diff viewer, file browser/editor, interactive PTY terminals, scheduled agent jobs, and BetterAuth-compatible SQLite authentication.
+- **Single Static Binary:** Embeds `frontend/dist` directly into the Rust executable via `rust-embed` — no Node.js or Bun runtime required in production.
+- **OpenCode Supervisor & Streaming Proxy:** Automatically supervises `opencode serve`, proxies HTTP/WebSockets, and aggregates V2 SSE streams for real-time token delivery.
+- **Liquid Glass Noir UI:** Frosted glass panels, customizable accent colors, custom background pictures (`.png`, `.jpg`, `.webp`), smooth streaming animations, and Antigravity-style collapsible reasoning previews.
+- **Live Telemetry & Alerts:**
+  - Real-time **Context Window** usage bar & token percentage
+  - Live **Tokens/sec (TPS)** speed indicator
+  - Session & per-message **Cost** breakdown
+  - Synthesized completion chime & native browser notifications
+- **Multi-VPS Mesh Hub:** Attach any Linux VPS or container — **works with or without `systemd`/`systemctl`** and even behind NAT with no public IP — featuring live CPU/RAM/disk/load metrics, quick commands, file browser/upload/download, and interactive PTY terminals.
+- **Full Repository & Git Workflow:** Multi-repo management, worktrees, side-by-side diffs, file editor, scheduled agent jobs, and BetterAuth-compatible SQLite authentication (email/password, OAuth, passkeys).
 
-## Architecture
+---
 
-- **`crates/server`**: Rust backend (`axum`, `tokio`, `sqlx` SQLite, `reqwest`, `portable-pty`, `tower-http`, `rust-embed`)
-- **`frontend/`**: React 19 + TypeScript + Vite + Tailwind CSS
-- **`shared/`**: Shared TypeScript types and schemas
+## Quick Install
 
-## Quick Start
-
-### Prerequisites
-- Rust toolchain (`rustc` / `cargo`)
-- Node.js + `pnpm`
-- `opencode` CLI installed on the host
-
-### Build & Run
+### One-Line Installer (Linux)
 
 ```bash
-# 1. Install JS dependencies & build the frontend
+curl -fsSL https://raw.githubusercontent.com/ashqryl/Ash-Code/main/install.sh | bash
+```
+
+The installer checks prerequisites, clones `Ash-Code`, builds the frontend and Rust release binary, generates a starter `.env`, and sets up a `systemd` service if available (or prints the direct start command on non-systemd systems).
+
+---
+
+## Manual Build from Source
+
+### Prerequisites
+
+- **Rust** (`1.80+` via [rustup](https://rustup.rs))
+- **Node.js** (`20+`) & **pnpm** (`9+`)
+- **OpenCode CLI** (`opencode`) installed and available in `PATH`
+
+### Steps
+
+```bash
+# 1. Clone the repository
+git clone https://github.com/ashqryl/Ash-Code.git
+cd Ash-Code
+
+# 2. Install frontend dependencies and build static assets
 pnpm install
 pnpm --filter frontend build
 
-# 2. Build the single release binary (embeds frontend/dist)
+# 3. Build the single release binary (embeds frontend/dist)
 cargo build --release
 
-# 3. Run
+# 4. Copy starter environment config and run
+cp .env.example .env
 ./target/release/opencode-manager
 ```
 
-### Environment Variables
+By default, AshCode listens on `http://0.0.0.0:3001`.
 
-Configure via `.env` or environment variables:
-- `HOST` (default `0.0.0.0`)
-- `PORT` (default `3001`)
-- `DATABASE_PATH` (path to SQLite database)
-- `WORKSPACE_PATH` (root directory for repositories and assistant workspace)
+---
+
+## Configuration
+
+Configure AshCode using environment variables or a `.env` file in the working directory (see [`.env.example`](.env.example)):
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `HOST` | `0.0.0.0` | Bind address for the HTTP server |
+| `PORT` | `3001` | Port for the web UI and API |
+| `DATABASE_PATH` | `./data/opencode.db` | Path to the SQLite database file |
+| `WORKSPACE_PATH` | `./workspace` | Root directory for cloned repos and assistant workspace |
+| `OPENCODE_HOST` | `127.0.0.1` | Host for the managed `opencode serve` process |
+| `OPENCODE_PORT` | `5551` | Port for the managed `opencode serve` process |
+| `AUTH_SECRET` | *(auto-generated)* | Secret used for session signing & encrypted credentials |
+
+---
+
+## Multi-VPS Mesh (Systemd & No-Systemctl)
+
+From the **VPS** tab in AshCode, click **Add VPS** to generate a one-line enrollment command. Run it on any Linux machine or container:
+
+- **With `systemd`:** installs and enables `mesh-agent.service` automatically.
+- **Without `systemd` (Docker, LXC, Alpine, WSL, etc.):** automatically falls back to a lightweight auto-restarting background supervisor (`/usr/local/bin/mesh-agent-run`) with PID and log tracking.
+
+---
+
+## Architecture
+
+```text
+Ash-Code/
+├── crates/server/          # Rust backend (Axum, SQLx SQLite, Reqwest proxy, portable-pty, rust-embed)
+│   └── assets/             # Embedded VPS mesh installer (systemd + no-systemctl)
+├── frontend/               # React 19 + TypeScript + Vite + Tailwind CSS Liquid Glass UI
+└── shared/                 # Shared TypeScript schemas, types, and theme palettes
+```
+
+---
 
 ## License
 
