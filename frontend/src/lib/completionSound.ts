@@ -113,17 +113,31 @@ async function sendBrowserNotification(title: string, body: string): Promise<voi
   }
 }
 
-export function notifySessionFinished(sessionTitle?: string): void {
+export function notifySessionFinished(
+  sessionTitle?: string,
+  options?: { force?: boolean },
+): void {
   playCompletionSound()
 
   const body = sessionTitle
     ? `Finished in "${sessionTitle}"`
     : 'Response ready.'
 
+  const browserNotificationsEnabled =
+    typeof Notification !== 'undefined' && Notification.permission === 'granted'
+
+  if (browserNotificationsEnabled) {
+    const isAway =
+      typeof document !== 'undefined' &&
+      (document.visibilityState !== 'visible' || !document.hasFocus())
+    if (isAway || options?.force) {
+      void sendBrowserNotification('AshCode — Response ready', body)
+    }
+    return
+  }
+
   showToast.success('Response ready', {
     description: body,
     duration: 4000,
   })
-
-  void sendBrowserNotification('AshCode — Response ready', body)
 }

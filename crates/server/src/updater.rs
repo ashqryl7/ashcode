@@ -46,11 +46,14 @@ fn find_repo_dir() -> Option<PathBuf> {
 }
 
 async fn run_cmd(dir: &Path, program: &str, args: &[&str]) -> anyhow::Result<String> {
-    let out = Command::new(program)
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .await?;
+    let mut cmd = Command::new(program);
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/root".to_string());
+    let current_path = std::env::var("PATH").unwrap_or_default();
+    let cargo_bin = format!("{home}/.cargo/bin");
+    if !current_path.split(':').any(|p| p == cargo_bin) {
+        cmd.env("PATH", format!("{cargo_bin}:{current_path}"));
+    }
+    let out = cmd.args(args).current_dir(dir).output().await?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         anyhow::bail!("`{program} {}` failed: {}", args.join(" "), stderr.trim());

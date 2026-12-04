@@ -20,7 +20,7 @@ function BrowserAlertCard() {
       const result = await Notification.requestPermission();
       setPerm(result);
       if (result === "granted") {
-        notifySessionFinished("Browser alerts enabled");
+        notifySessionFinished("Browser alerts enabled", { force: true });
       }
     } catch {
       showToast.error("Could not request notification permission");
@@ -50,7 +50,7 @@ function BrowserAlertCard() {
             size="sm"
             onClick={() => {
               unlockAudioContext();
-              notifySessionFinished("Test notification");
+              notifySessionFinished("Test notification", { force: true });
             }}
           >
             <Volume2 className="h-4 w-4 mr-1.5" />
