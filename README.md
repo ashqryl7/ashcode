@@ -35,7 +35,7 @@
 ### One-Line Installer (Linux)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ashqryl/Ash-Code/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ashqryl7/ashcode/main/install.sh | bash
 ```
 
 The installer checks prerequisites, clones `Ash-Code`, builds the frontend and Rust release binary, generates a starter `.env`, and sets up a `systemd` service if available (or prints the direct start command on non-systemd systems).
@@ -54,7 +54,7 @@ The installer checks prerequisites, clones `Ash-Code`, builds the frontend and R
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/ashqryl/Ash-Code.git
+git clone https://github.com/ashqryl7/ashcode.git
 cd Ash-Code
 
 # 2. Install frontend dependencies and build static assets
@@ -84,7 +84,8 @@ Configure AshCode using environment variables or a `.env` file in the working di
 | `DATABASE_PATH` | `./data/opencode.db` | Path to the SQLite database file |
 | `WORKSPACE_PATH` | `./workspace` | Root directory for cloned repos and assistant workspace |
 | `OPENCODE_HOST` | `127.0.0.1` | Host for the managed `opencode serve` process |
-| `OPENCODE_PORT` | `5551` | Port for the managed `opencode serve` process |
+| `OPENCODE_SERVER_PORT` | `5551` | Port for the managed `opencode serve` process |
+| `OPENCODE_MANAGE_PROCESS` | `true` | Let AshCode spawn and supervise `opencode serve` |
 | `AUTH_SECRET` | *(auto-generated)* | Secret used for session signing & encrypted credentials |
 | `ASHCODE_AUTO_UPDATE` | `false` | Automatically pull, rebuild, and restart on GitHub `main` updates |
 | `ASHCODE_UPDATE_INTERVAL_SECS` | `1800` | Poll interval (in seconds) for GitHub auto-updates |

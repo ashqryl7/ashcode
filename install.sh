@@ -4,10 +4,10 @@
 # clones & builds AshCode, and configures systemd or a non-systemd background runner.
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/ashqryl/Ash-Code/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/ashqryl7/ashcode/main/install.sh | bash
 set -euo pipefail
 
-REPO_URL="${ASHCODE_REPO:-https://github.com/ashqryl/Ash-Code.git}"
+REPO_URL="${ASHCODE_REPO:-https://github.com/ashqryl7/ashcode.git}"
 INSTALL_DIR="${ASHCODE_DIR:-$HOME/ashcode}"
 
 SUDO=""
@@ -136,7 +136,8 @@ PORT=3001
 DATABASE_PATH=$INSTALL_DIR/data/opencode.db
 WORKSPACE_PATH=$INSTALL_DIR/workspace
 OPENCODE_HOST=127.0.0.1
-OPENCODE_PORT=5551
+OPENCODE_SERVER_PORT=5551
+OPENCODE_MANAGE_PROCESS=true
 AUTH_SECRET=$SECRET
 ASHCODE_AUTO_UPDATE=true
 ASHCODE_UPDATE_INTERVAL_SECS=1800
