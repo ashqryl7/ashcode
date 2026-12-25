@@ -41,10 +41,14 @@ function CopyButton({ text, label }: { text: string; label?: string }) {
   )
 }
 
+function shellSingleQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`
+}
+
 function withName(command: string, name: string): string {
   const trimmed = name.trim()
   if (!trimmed) return command
-  return `${command} --name ${JSON.stringify(trimmed)}`
+  return `${command} --name ${shellSingleQuote(trimmed)}`
 }
 
 export function AddVpsDialog({ open, onOpenChange }: AddVpsDialogProps) {
@@ -67,7 +71,11 @@ export function AddVpsDialog({ open, onOpenChange }: AddVpsDialogProps) {
     let cancelled = false
     createEnrollCode()
       .then((res) => {
-        if (!cancelled) setEnroll(res)
+        if (!cancelled) {
+          // enroll codes expire in 15 minutes; sync to server clock to avoid skew
+          createdAtRef.current = res.expiresAt - 15 * 60 * 1000
+          setEnroll(res)
+        }
       })
       .catch(() => {
         if (!cancelled) setError('Could not create an enrollment code. Is the server reachable?')

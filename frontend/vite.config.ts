@@ -30,6 +30,11 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           ws: true,
         },
+        "/agent": {
+          target: `http://localhost:${backendPort}`,
+          changeOrigin: true,
+          ws: true,
+        },
       },
     },
     build: {

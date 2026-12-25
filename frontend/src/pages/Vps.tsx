@@ -109,10 +109,10 @@ function VpsCard({ vps }: { vps: Vps }) {
   const online = vps.status === 'online'
   const memTotal = vps.metrics?.memTotal
   const memFree = vps.metrics?.memFree
-  const memPct = memTotal && memFree ? Math.round((1 - memFree / memTotal) * 100) : null
+  const memPct = memTotal != null && memFree != null && memTotal > 0 ? Math.round((1 - memFree / memTotal) * 100) : null
   const diskTotal = vps.metrics?.diskTotal
   const diskFree = vps.metrics?.diskFree
-  const diskPct = diskTotal && diskFree ? Math.round((1 - diskFree / diskTotal) * 100) : null
+  const diskPct = diskTotal != null && diskFree != null && diskTotal > 0 ? Math.round((1 - diskFree / diskTotal) * 100) : null
   const load = typeof vps.metrics?.load === 'number' ? vps.metrics.load.toFixed(2) : null
   const uptime = humanUptime(vps.metrics?.uptime)
   const ramTotal = humanBytes(memTotal)

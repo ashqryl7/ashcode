@@ -188,7 +188,7 @@ export function VpsFilesDialog({ open, onOpenChange, vps }: VpsFilesDialogProps)
               This machine runs agent {vps.agentVersion} - file browsing needs agent 0.2+. Everything else (terminal, commands) keeps working.
             </div>
             <code className="block break-all rounded bg-background/60 px-2 py-1 font-mono text-xs">
-              curl -fsSL {window.location.origin}/agent/install.sh | bash -s --
+              curl -fsSL {window.location.origin}/agent/install.sh | bash -s -- --server {window.location.origin}
             </code>
             <div className="text-xs opacity-80">Run that once as root on the machine to upgrade the agent in place (identity is kept).</div>
           </div>

@@ -87,6 +87,7 @@ Configure AshCode using environment variables or a `.env` file in the working di
 | `OPENCODE_SERVER_PORT` | `5551` | Port for the managed `opencode serve` process |
 | `OPENCODE_MANAGE_PROCESS` | `true` | Let AshCode spawn and supervise `opencode serve` |
 | `AUTH_SECRET` | *(auto-generated)* | Secret used for session signing & encrypted credentials |
+| `MESH_PUBLIC_URL` | *(derived from request)* | Public base URL for generated VPS enrollment commands |
 | `ASHCODE_AUTO_UPDATE` | `false` | Automatically pull, rebuild, and restart on GitHub `main` updates |
 | `ASHCODE_UPDATE_INTERVAL_SECS` | `1800` | Poll interval (in seconds) for GitHub auto-updates |
 

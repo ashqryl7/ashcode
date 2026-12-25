@@ -89,11 +89,12 @@ export async function createEnrollCode(): Promise<EnrollCodeResponse> {
   }) as Promise<EnrollCodeResponse>
 }
 
-export async function execOnVps(vpsId: string, command: string): Promise<VpsExecResult> {
+export async function execOnVps(vpsId: string, command: string, timeoutMs?: number): Promise<VpsExecResult> {
   const res = await fetchWrapper(`${API_BASE_URL}/api/nodes/${vpsId}/exec`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ command }),
+    body: JSON.stringify(timeoutMs ? { command, timeoutMs } : { command }),
+    timeout: (timeoutMs ?? 120000) + 5000,
   }) as { success: boolean; result: VpsExecResult }
   return res.result
 }

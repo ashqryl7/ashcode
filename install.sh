@@ -126,6 +126,20 @@ pnpm install
 pnpm --filter frontend build
 cargo build --release
 
+echo ">> Building VPS mesh agent binaries..."
+if ! command -v bun >/dev/null 2>&1; then
+  export BUN_INSTALL="$HOME/.bun"
+  curl -fsSL https://bun.sh/install | bash || true
+  export PATH="$BUN_INSTALL/bin:$PATH"
+fi
+if command -v bun >/dev/null 2>&1 && [ -f "$INSTALL_DIR/mesh-agent/agent.ts" ]; then
+  mkdir -p "$INSTALL_DIR/data/mesh-agent"
+  bun build --compile --target=bun-linux-x64 "$INSTALL_DIR/mesh-agent/agent.ts" --outfile "$INSTALL_DIR/data/mesh-agent/mesh-agent-linux-x64" || true
+  bun build --compile --target=bun-linux-arm64 "$INSTALL_DIR/mesh-agent/agent.ts" --outfile "$INSTALL_DIR/data/mesh-agent/mesh-agent-linux-arm64" || true
+  cp "$INSTALL_DIR/crates/server/assets/mesh-install.sh" "$INSTALL_DIR/data/mesh-agent/install.sh" || true
+  chmod 755 "$INSTALL_DIR/data/mesh-agent"/mesh-agent-linux-* 2>/dev/null || true
+fi
+
 mkdir -p "$INSTALL_DIR/data" "$INSTALL_DIR/workspace"
 
 if [ ! -f "$INSTALL_DIR/.env" ]; then

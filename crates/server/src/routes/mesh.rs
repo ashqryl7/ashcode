@@ -4,7 +4,7 @@ use crate::routes::settings::get_or_create_internal_token;
 use crate::state::AppState;
 use axum::body::Body;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Multipart, Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
@@ -19,17 +19,25 @@ use sha2::{Digest, Sha256};
 use sqlx::Row;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{mpsc, oneshot, RwLock};
+use tokio::sync::{mpsc, oneshot, watch, RwLock};
 use uuid::Uuid;
 
 struct ConnectedNode {
     conn_id: u64,
     tx: mpsc::Sender<String>,
     metrics: Option<Value>,
+    kill_tx: Arc<watch::Sender<bool>>,
+}
+
+struct PendingRpc {
+    node_id: String,
+    tx: oneshot::Sender<Value>,
 }
 
 struct PendingDownload {
+    node_id: String,
     meta_tx: Option<oneshot::Sender<Result<Value, String>>>,
     chunk_tx: mpsc::Sender<Result<Vec<u8>, String>>,
 }
@@ -37,7 +45,7 @@ struct PendingDownload {
 pub struct MeshHub {
     next_conn_id: AtomicU64,
     nodes: RwLock<HashMap<String, ConnectedNode>>,
-    pending_rpc: RwLock<HashMap<String, oneshot::Sender<Value>>>,
+    pending_rpc: RwLock<HashMap<String, PendingRpc>>,
     pending_downloads: RwLock<HashMap<String, PendingDownload>>,
     pty_browsers: RwLock<HashMap<String, mpsc::Sender<String>>>,
 }
@@ -66,14 +74,18 @@ impl MeshHub {
     }
 
     async fn send_to_node(&self, node_id: &str, msg: &Value) -> AppResult<()> {
-        let guard = self.nodes.read().await;
-        let node = guard
-            .get(node_id)
-            .ok_or_else(|| AppError::Conflict("VPS node is offline".to_string()))?;
-        node.tx
-            .try_send(msg.to_string())
-            .map_err(|_| AppError::BadGateway("Failed to send frame to VPS agent".to_string()))?;
-        Ok(())
+        let tx = {
+            let guard = self.nodes.read().await;
+            guard
+                .get(node_id)
+                .map(|n| n.tx.clone())
+                .ok_or_else(|| AppError::Conflict("VPS node is offline".to_string()))?
+        };
+        match tokio::time::timeout(Duration::from_secs(10), tx.send(msg.to_string())).await {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(_)) => Err(AppError::BadGateway("Failed to send frame to VPS agent".to_string())),
+            Err(_) => Err(AppError::BadGateway("Timed out sending frame to VPS agent".to_string())),
+        }
     }
 
     async fn rpc(
@@ -85,14 +97,20 @@ impl MeshHub {
         let req_id = Uuid::new_v4().to_string();
         payload["id"] = json!(req_id);
         let (tx, rx) = oneshot::channel();
-        self.pending_rpc.write().await.insert(req_id.clone(), tx);
+        self.pending_rpc.write().await.insert(
+            req_id.clone(),
+            PendingRpc {
+                node_id: node_id.to_string(),
+                tx,
+            },
+        );
 
         if let Err(e) = self.send_to_node(node_id, &payload).await {
             self.pending_rpc.write().await.remove(&req_id);
             return Err(e);
         }
 
-        match tokio::time::timeout(std::time::Duration::from_millis(timeout_ms), rx).await {
+        match tokio::time::timeout(tokio::time::Duration::from_millis(timeout_ms), rx).await {
             Ok(Ok(val)) => Ok(val),
             Ok(Err(_)) => Err(AppError::BadGateway("Agent disconnected".to_string())),
             Err(_) => {
@@ -100,6 +118,43 @@ impl MeshHub {
                 Err(AppError::BadGateway("Agent request timed out".to_string()))
             }
         }
+    }
+
+    async fn fail_node_pending(&self, node_id: &str) {
+        let mut rpc = self.pending_rpc.write().await;
+        rpc.retain(|_, pending| pending.node_id != node_id);
+        drop(rpc);
+
+        let mut downloads = self.pending_downloads.write().await;
+        let ids: Vec<String> = downloads
+            .iter()
+            .filter(|(_, dl)| dl.node_id == node_id)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in ids {
+            if let Some(mut dl) = downloads.remove(&id) {
+                if let Some(mtx) = dl.meta_tx.take() {
+                    let _ = mtx.send(Err("Agent disconnected".to_string()));
+                }
+                let _ = dl.chunk_tx.try_send(Err("Agent disconnected".to_string()));
+            }
+        }
+    }
+
+    async fn disconnect_node(&self, node_id: &str, conn_id: u64) -> bool {
+        let removed_current = {
+            let mut nodes = self.nodes.write().await;
+            if nodes.get(node_id).map(|n| n.conn_id) == Some(conn_id) {
+                nodes.remove(node_id);
+                true
+            } else {
+                false
+            }
+        };
+        if removed_current {
+            self.fail_node_pending(node_id).await;
+        }
+        removed_current
     }
 }
 
@@ -112,7 +167,10 @@ pub fn mesh_node_routes() -> Router<AppState> {
         .route("/{id}/fs/list", post(fs_list_node))
         .route("/{id}/fs/mkdir", post(fs_mkdir_node))
         .route("/{id}/fs/delete", post(fs_delete_node))
-        .route("/{id}/upload", post(upload_node))
+        .route(
+            "/{id}/upload",
+            post(upload_node).layer(DefaultBodyLimit::max(200 * 1024 * 1024)),
+        )
         .route("/{id}/download", get(download_node))
         .route("/{id}/revoke", post(revoke_node))
         .route("/{id}/terminal", get(terminal_node_ws))
@@ -125,17 +183,111 @@ pub fn mesh_agent_routes() -> Router<AppState> {
         .route("/ws", get(agent_ws))
 }
 
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    let a = a.as_bytes();
+    let b = b.as_bytes();
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn internal_token_from_headers(headers: &HeaderMap) -> Option<String> {
+    let header_value = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())?
+        .trim();
+    if let Some(bearer) = header_value.strip_prefix("Bearer ") {
+        let tok = bearer.trim();
+        return (!tok.is_empty()).then(|| tok.to_string());
+    }
+    if let Some(basic) = header_value.strip_prefix("Basic ") {
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(basic.trim())
+            .ok()?;
+        let text = String::from_utf8(decoded).ok()?;
+        let (_, password) = text.split_once(':')?;
+        return (!password.is_empty()).then(|| password.to_string());
+    }
+    None
+}
+
 async fn require_node_auth(state: &AppState, headers: &HeaderMap) -> AppResult<()> {
     if let Ok(Some(_)) = resolve_session_and_user(state, headers).await {
         return Ok(());
     }
-    if let Some(tok) = extract_token(headers) {
+    let candidate = internal_token_from_headers(headers)
+        .or_else(|| extract_token(headers).filter(|_| headers.get(header::AUTHORIZATION).is_none()));
+    if let Some(tok) = candidate {
         let internal = get_or_create_internal_token(state).await?;
-        if tok == internal {
+        if constant_time_eq(&tok, &internal) {
             return Ok(());
         }
     }
     Err(AppError::Unauthorized)
+}
+
+fn validate_abs_path(path: &str) -> AppResult<()> {
+    if path.is_empty() || path.len() > 4096 || !path.starts_with('/') {
+        return Err(AppError::BadRequest("path must be absolute".to_string()));
+    }
+    if path.chars().any(|c| c == '\0' || c == '\r' || c == '\n') {
+        return Err(AppError::BadRequest("invalid path".to_string()));
+    }
+    Ok(())
+}
+
+fn safe_join_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .filter(|c| !c.is_control())
+        .map(|c| if c == '/' || c == '\\' { '_' } else { c })
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        "file".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn sanitize_filename(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim_matches('.').trim();
+    if trimmed.is_empty() {
+        "download.bin".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn decode_agent_output(v: Option<&Value>) -> String {
+    let Some(text) = v.and_then(|v| v.as_str()) else {
+        return String::new();
+    };
+    if text.is_empty() {
+        return String::new();
+    }
+    match base64::engine::general_purpose::STANDARD.decode(text) {
+        Ok(bytes) => match String::from_utf8(bytes) {
+            Ok(decoded) => decoded,
+            Err(_) => text.to_string(),
+        },
+        Err(_) => text.to_string(),
+    }
 }
 
 async fn list_nodes(
@@ -181,6 +333,11 @@ async fn create_enroll_code(
     let now = Utc::now().timestamp_millis();
     let expires_at = now + 15 * 60 * 1000;
 
+    let _ = sqlx::query("DELETE FROM mesh_enroll_codes WHERE expires_at <= ?")
+        .bind(now)
+        .execute(&state.db)
+        .await;
+
     sqlx::query(
         "INSERT INTO mesh_enroll_codes (code_hash, created_at, expires_at) VALUES (?, ?, ?)",
     )
@@ -193,20 +350,33 @@ async fn create_enroll_code(
     let server = state
         .config
         .mesh_public_url
-        .clone()
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.trim_end_matches('/').to_string())
+        .or_else(|| {
+            let host = headers
+                .get("x-forwarded-host")
+                .or_else(|| headers.get(header::HOST))
+                .and_then(|v| v.to_str().ok())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let proto = headers
+                .get("x-forwarded-proto")
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.split(',').next().unwrap_or(s).trim())
+                .filter(|s| *s == "http" || *s == "https");
+            host.map(|h| format!("{}://{}", proto.unwrap_or("http"), h))
+        })
         .or_else(|| {
             headers
                 .get("origin")
                 .and_then(|v| v.to_str().ok())
-                .map(str::to_string)
+                .map(str::trim)
+                .filter(|o| !o.is_empty() && *o != "null")
+                .map(|o| o.trim_end_matches('/').to_string())
         })
-        .unwrap_or_else(|| {
-            let host = headers
-                .get(header::HOST)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("localhost:3001");
-            format!("http://{host}")
-        });
+        .unwrap_or_else(|| "http://localhost:3001".to_string());
 
     let cmd = format!(
         "curl -fsSL {server}/agent/install.sh | bash -s -- --server {server} --code {code}"
@@ -232,8 +402,14 @@ async fn rename_node(
     Json(body): Json<RenameNodeBody>,
 ) -> AppResult<Json<Value>> {
     require_node_auth(&state, &headers).await?;
+    let name = body.name.trim();
+    if name.is_empty() || name.chars().count() > 64 {
+        return Err(AppError::BadRequest(
+            "name must be 1-64 characters".to_string(),
+        ));
+    }
     let res = sqlx::query("UPDATE mesh_nodes SET name = ? WHERE id = ?")
-        .bind(body.name.trim())
+        .bind(name)
         .bind(&id)
         .execute(&state.db)
         .await?;
@@ -257,6 +433,11 @@ async fn exec_node(
     Json(body): Json<ExecBody>,
 ) -> AppResult<Json<Value>> {
     require_node_auth(&state, &headers).await?;
+    if body.command.trim().is_empty() || body.command.len() > 8000 {
+        return Err(AppError::BadRequest(
+            "command must be 1-8000 characters".to_string(),
+        ));
+    }
     let timeout = body.timeout_ms.unwrap_or(120_000).clamp(1000, 600_000);
     let res = state
         .mesh_hub
@@ -265,7 +446,7 @@ async fn exec_node(
             json!({
                 "t": "exec",
                 "cmd": body.command,
-                "timeoutMs": timeout,
+                "timeout": timeout,
             }),
             timeout + 5000,
         )
@@ -276,10 +457,10 @@ async fn exec_node(
         "result": {
             "id": res.get("id").and_then(|v| v.as_str()).unwrap_or(""),
             "code": res.get("code").and_then(|v| v.as_i64()),
-            "stdout": res.get("stdout").and_then(|v| v.as_str()).unwrap_or(""),
-            "stderr": res.get("stderr").and_then(|v| v.as_str()).unwrap_or(""),
-            "durationMs": res.get("durationMs").and_then(|v| v.as_u64()).unwrap_or(0),
-            "timedOut": res.get("timedOut").and_then(|v| v.as_bool()).unwrap_or(false),
+            "stdout": decode_agent_output(res.get("stdout")),
+            "stderr": decode_agent_output(res.get("stderr")),
+            "durationMs": res.get("dur").or_else(|| res.get("durationMs")).and_then(|v| v.as_u64()).unwrap_or(0),
+            "timedOut": res.get("timeout").or_else(|| res.get("timedOut")).and_then(|v| v.as_bool()).unwrap_or(false),
         }
     })))
 }
@@ -296,6 +477,7 @@ async fn fs_list_node(
     Json(body): Json<FsPathBody>,
 ) -> AppResult<Json<Value>> {
     require_node_auth(&state, &headers).await?;
+    validate_abs_path(&body.path)?;
     let res = state
         .mesh_hub
         .rpc(&id, json!({ "t": "fs_list", "path": body.path }), 30_000)
@@ -318,6 +500,7 @@ async fn fs_mkdir_node(
     Json(body): Json<FsPathBody>,
 ) -> AppResult<Json<Value>> {
     require_node_auth(&state, &headers).await?;
+    validate_abs_path(&body.path)?;
     let res = state
         .mesh_hub
         .rpc(&id, json!({ "t": "fs_mkdir", "path": body.path }), 30_000)
@@ -336,6 +519,7 @@ async fn fs_delete_node(
     Json(body): Json<FsPathBody>,
 ) -> AppResult<Json<Value>> {
     require_node_auth(&state, &headers).await?;
+    validate_abs_path(&body.path)?;
     if body.path == "/" {
         return Err(AppError::BadRequest("Cannot delete /".to_string()));
     }
@@ -360,75 +544,135 @@ async fn upload_node(
     let mut dest_dir = String::new();
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
 
-    while let Ok(Some(field)) = multipart.next_field().await {
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| AppError::BadRequest(format!("Invalid multipart upload: {e}")))?
+    {
         let name = field.name().unwrap_or("").to_string();
         if name == "path" {
-            if let Ok(t) = field.text().await {
-                dest_dir = t;
-            }
+            dest_dir = field
+                .text()
+                .await
+                .map_err(|e| AppError::BadRequest(format!("Invalid upload path: {e}")))?;
         } else if name == "files" || name == "file" {
             let fname = field.file_name().unwrap_or("file").to_string();
-            if let Ok(b) = field.bytes().await {
-                files.push((fname, b.to_vec()));
-            }
+            let bytes = field
+                .bytes()
+                .await
+                .map_err(|e| AppError::BadRequest(format!("Upload failed: {e}")))?;
+            files.push((fname, bytes.to_vec()));
         }
     }
 
-    if !dest_dir.starts_with('/') {
-        return Err(AppError::BadRequest("Invalid destination path".to_string()));
+    validate_abs_path(&dest_dir)?;
+    if files.is_empty() {
+        return Err(AppError::BadRequest("No files provided".to_string()));
     }
 
     let mut results = Vec::new();
     for (fname, bytes) in files {
-        let target_path = format!("{}/{}", dest_dir.trim_end_matches('/'), fname);
+        let safe_name = safe_join_name(&fname);
+        let target_path = format!("{}/{}", dest_dir.trim_end_matches('/'), safe_name);
         let req_id = Uuid::new_v4().to_string();
         let (tx, rx) = oneshot::channel();
-        state.mesh_hub.pending_rpc.write().await.insert(req_id.clone(), tx);
+        state.mesh_hub.pending_rpc.write().await.insert(
+            req_id.clone(),
+            PendingRpc {
+                node_id: id.clone(),
+                tx,
+            },
+        );
 
-        state
-            .mesh_hub
-            .send_to_node(
-                &id,
-                &json!({
-                    "t": "upload_begin",
-                    "id": req_id,
-                    "path": target_path,
-                    "size": bytes.len(),
-                }),
-            )
-            .await?;
-
-        for chunk in bytes.chunks(128 * 1024) {
-            let b64 = base64::engine::general_purpose::STANDARD.encode(chunk);
+        let send_result: AppResult<()> = async {
             state
                 .mesh_hub
                 .send_to_node(
                     &id,
-                    &json!({ "t": "upload_chunk", "id": req_id, "d": b64 }),
+                    &json!({
+                        "t": "upload_begin",
+                        "id": req_id,
+                        "path": target_path,
+                        "size": bytes.len(),
+                    }),
                 )
                 .await?;
+
+            for chunk in bytes.chunks(128 * 1024) {
+                let b64 = base64::engine::general_purpose::STANDARD.encode(chunk);
+                state
+                    .mesh_hub
+                    .send_to_node(
+                        &id,
+                        &json!({ "t": "upload_chunk", "id": req_id, "d": b64 }),
+                    )
+                    .await?;
+            }
+
+            state
+                .mesh_hub
+                .send_to_node(&id, &json!({ "t": "upload_end", "id": req_id }))
+                .await?;
+            Ok(())
+        }
+        .await;
+
+        if let Err(e) = send_result {
+            state.mesh_hub.pending_rpc.write().await.remove(&req_id);
+            results.push(json!({
+                "name": safe_name,
+                "path": target_path,
+                "ok": false,
+                "size": bytes.len(),
+                "error": e.to_string(),
+            }));
+            continue;
         }
 
-        state
-            .mesh_hub
-            .send_to_node(&id, &json!({ "t": "upload_end", "id": req_id }))
-            .await?;
+        let (ok, error) = match tokio::time::timeout(Duration::from_secs(300), rx).await {
+            Ok(Ok(v)) => {
+                let t = v.get("t").and_then(|s| s.as_str()).unwrap_or("");
+                if t == "upload_done" {
+                    (true, None)
+                } else {
+                    (
+                        false,
+                        Some(
+                            v.get("error")
+                                .and_then(|s| s.as_str())
+                                .unwrap_or("upload failed")
+                                .to_string(),
+                        ),
+                    )
+                }
+            }
+            Ok(Err(_)) => (false, Some("Agent disconnected".to_string())),
+            Err(_) => {
+                state.mesh_hub.pending_rpc.write().await.remove(&req_id);
+                let _ = state
+                    .mesh_hub
+                    .send_to_node(&id, &json!({ "t": "upload_error", "id": req_id }))
+                    .await;
+                (false, Some("Upload timed out".to_string()))
+            }
+        };
 
-        let ok = tokio::time::timeout(std::time::Duration::from_secs(60), rx)
-            .await
-            .ok()
-            .and_then(|r| r.ok())
-            .is_some_and(|v| v.get("t").and_then(|s| s.as_str()) == Some("upload_done"));
-
-        results.push(json!({
-            "name": fname,
+        let mut entry = json!({
+            "name": safe_name,
             "path": target_path,
             "ok": ok,
             "size": bytes.len(),
-        }));
+        });
+        if let Some(err) = error {
+            entry["error"] = json!(err);
+        }
+        results.push(entry);
     }
 
-    Ok(Json(json!({ "success": true, "results": results })))
+    let all_ok = results
+        .iter()
+        .all(|r| r.get("ok").and_then(|v| v.as_bool()).unwrap_or(false));
+    Ok(Json(json!({ "success": all_ok, "results": results })))
 }
 
 #[derive(Deserialize)]
@@ -443,6 +687,7 @@ async fn download_node(
     Query(q): Query<DownloadQuery>,
 ) -> AppResult<Response> {
     require_node_auth(&state, &headers).await?;
+    validate_abs_path(&q.path)?;
     let req_id = Uuid::new_v4().to_string();
     let (meta_tx, meta_rx) = oneshot::channel();
     let (chunk_tx, mut chunk_rx) = mpsc::channel(64);
@@ -450,6 +695,7 @@ async fn download_node(
     state.mesh_hub.pending_downloads.write().await.insert(
         req_id.clone(),
         PendingDownload {
+            node_id: id.clone(),
             meta_tx: Some(meta_tx),
             chunk_tx,
         },
@@ -467,19 +713,67 @@ async fn download_node(
         return Err(e);
     }
 
-    let meta = tokio::time::timeout(std::time::Duration::from_secs(15), meta_rx)
-        .await
-        .map_err(|_| AppError::BadGateway("Download timed out".to_string()))?
-        .map_err(|_| AppError::BadGateway("Agent disconnected".to_string()))?
-        .map_err(AppError::BadGateway)?;
+    let meta = match tokio::time::timeout(Duration::from_secs(15), meta_rx).await {
+        Ok(Ok(Ok(meta))) => meta,
+        Ok(Ok(Err(e))) => {
+            state.mesh_hub.pending_downloads.write().await.remove(&req_id);
+            return Err(AppError::BadGateway(e));
+        }
+        Ok(Err(_)) => {
+            state.mesh_hub.pending_downloads.write().await.remove(&req_id);
+            return Err(AppError::BadGateway("Agent disconnected".to_string()));
+        }
+        Err(_) => {
+            state.mesh_hub.pending_downloads.write().await.remove(&req_id);
+            let _ = state
+                .mesh_hub
+                .send_to_node(&id, &json!({ "t": "download_abort", "id": req_id }))
+                .await;
+            return Err(AppError::BadGateway("Download timed out".to_string()));
+        }
+    };
 
-    let filename = meta
-        .get("name")
-        .and_then(|s| s.as_str())
-        .unwrap_or("download.bin")
-        .to_string();
+    let filename = q
+        .path
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .last()
+        .map(sanitize_filename)
+        .unwrap_or_else(|| "download.bin".to_string());
 
-    let stream = async_stream_chunks(&mut chunk_rx).await;
+    let size = meta.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+    if size > 128 * 1024 * 1024 {
+        state.mesh_hub.pending_downloads.write().await.remove(&req_id);
+        let _ = state
+            .mesh_hub
+            .send_to_node(&id, &json!({ "t": "download_abort", "id": req_id }))
+            .await;
+        return Err(AppError::BadRequest(
+            "file too large to download (limit 128 MB)".to_string(),
+        ));
+    }
+
+    let data = match tokio::time::timeout(
+        Duration::from_secs(300),
+        collect_download_chunks(&mut chunk_rx),
+    )
+    .await
+    {
+        Ok(Ok(data)) => data,
+        Ok(Err(e)) => {
+            state.mesh_hub.pending_downloads.write().await.remove(&req_id);
+            return Err(AppError::BadGateway(e));
+        }
+        Err(_) => {
+            state.mesh_hub.pending_downloads.write().await.remove(&req_id);
+            let _ = state
+                .mesh_hub
+                .send_to_node(&id, &json!({ "t": "download_abort", "id": req_id }))
+                .await;
+            return Err(AppError::BadGateway("Download timed out".to_string()));
+        }
+    };
+
     Ok(Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/octet-stream")
@@ -487,16 +781,23 @@ async fn download_node(
             header::CONTENT_DISPOSITION,
             format!("attachment; filename=\"{filename}\""),
         )
-        .body(Body::from(stream))
+        .header(header::CONTENT_LENGTH, data.len().to_string())
+        .body(Body::from(data))
         .unwrap())
 }
 
-async fn async_stream_chunks(rx: &mut mpsc::Receiver<Result<Vec<u8>, String>>) -> Vec<u8> {
+async fn collect_download_chunks(
+    rx: &mut mpsc::Receiver<Result<Vec<u8>, String>>,
+) -> Result<Vec<u8>, String> {
     let mut all = Vec::new();
-    while let Some(Ok(chunk)) = rx.recv().await {
-        all.extend_from_slice(&chunk);
+    loop {
+        match rx.recv().await {
+            Some(Ok(chunk)) => all.extend_from_slice(&chunk),
+            Some(Err(e)) => return Err(e),
+            None => break,
+        }
     }
-    all
+    Ok(all)
 }
 
 async fn revoke_node(
@@ -505,7 +806,11 @@ async fn revoke_node(
     Path(id): Path<String>,
 ) -> AppResult<Json<Value>> {
     require_node_auth(&state, &headers).await?;
-    state.mesh_hub.nodes.write().await.remove(&id);
+    let removed = state.mesh_hub.nodes.write().await.remove(&id);
+    if let Some(node) = removed {
+        let _ = node.kill_tx.send_replace(true);
+        state.mesh_hub.fail_node_pending(&id).await;
+    }
     sqlx::query("DELETE FROM mesh_nodes WHERE id = ?")
         .bind(&id)
         .execute(&state.db)
@@ -584,7 +889,7 @@ async fn handle_mesh_terminal(
         };
         if let Ok(mut val) = serde_json::from_str::<Value>(&txt) {
             if let Some(obj) = val.as_object_mut() {
-                obj.entry("ptyId").or_insert_with(|| json!(pty_id));
+                obj.insert("ptyId".to_string(), Value::String(pty_id.clone()));
             }
             let _ = state.mesh_hub.send_to_node(&node_id, &val).await;
         }
@@ -619,9 +924,13 @@ async fn serve_agent_binary(
     State(state): State<AppState>,
     Path(slug): Path<String>,
 ) -> Response {
-    if !slug
-        .chars()
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
+    if slug.is_empty()
+        || slug == "."
+        || slug == ".."
+        || slug.contains("..")
+        || !slug
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
     {
         return (StatusCode::BAD_REQUEST, "Invalid slug").into_response();
     }
@@ -643,7 +952,8 @@ async fn serve_agent_binary(
     });
     let mut builder = Response::builder()
         .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, "application/octet-stream");
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .header(header::CACHE_CONTROL, "no-store");
     if let Some(len) = len {
         builder = builder.header(header::CONTENT_LENGTH, len);
     }
@@ -652,6 +962,13 @@ async fn serve_agent_binary(
 
 async fn agent_ws(State(state): State<AppState>, ws: WebSocketUpgrade) -> impl IntoResponse {
     ws.on_upgrade(move |socket| handle_agent_socket(socket, state))
+}
+
+async fn wait_revoked(rx: &mut watch::Receiver<bool>) {
+    if *rx.borrow() {
+        return;
+    }
+    let _ = rx.changed().await;
 }
 
 async fn handle_agent_socket(socket: WebSocket, state: AppState) {
@@ -669,9 +986,21 @@ async fn handle_agent_socket(socket: WebSocket, state: AppState) {
     };
 
     let Ok(hello) = serde_json::from_str::<Value>(&hello_txt) else {
+        let _ = sink
+            .send(Message::Close(Some(CloseFrame {
+                code: 4400,
+                reason: "bad json".into(),
+            })))
+            .await;
         return;
     };
     if hello.get("t").and_then(|s| s.as_str()) != Some("hello") {
+        let _ = sink
+            .send(Message::Close(Some(CloseFrame {
+                code: 4400,
+                reason: "expected hello".into(),
+            })))
+            .await;
         return;
     }
 
@@ -681,27 +1010,44 @@ async fn handle_agent_socket(socket: WebSocket, state: AppState) {
     let platform = info.get("platform").and_then(|s| s.as_str()).unwrap_or("");
     let arch = info.get("arch").and_then(|s| s.as_str()).unwrap_or("");
     let version = info.get("version").and_then(|s| s.as_str()).unwrap_or("");
-    let info_name = info
+    let info_name: String = info
         .get("name")
         .and_then(|s| s.as_str())
+        .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or(if hostname.is_empty() { "VPS Node" } else { hostname });
+        .unwrap_or(if hostname.is_empty() { "VPS Node" } else { hostname })
+        .chars()
+        .take(64)
+        .collect();
 
     let node_id: String;
 
     if let Some(code) = hello.get("code").and_then(|s| s.as_str()) {
-        let chash = hex::encode(Sha256::digest(code.as_bytes()));
-        let valid: Option<String> = sqlx::query_scalar(
-            "SELECT code_hash FROM mesh_enroll_codes WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?",
+        let normalized = code.trim().to_uppercase();
+        let chash = hex::encode(Sha256::digest(normalized.as_bytes()));
+        let consume = sqlx::query(
+            "UPDATE mesh_enroll_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?",
         )
+        .bind(now)
         .bind(&chash)
         .bind(now)
-        .fetch_optional(&state.db)
-        .await
-        .ok()
-        .flatten();
+        .execute(&state.db)
+        .await;
 
-        let Some(_) = valid else {
+        let consumed = match consume {
+            Ok(res) => res.rows_affected() == 1,
+            Err(e) => {
+                tracing::error!("mesh: enroll code consume failed: {e}");
+                let _ = sink
+                    .send(Message::Close(Some(CloseFrame {
+                        code: 1011,
+                        reason: "enroll error".into(),
+                    })))
+                    .await;
+                return;
+            }
+        };
+        if !consumed {
             let _ = sink
                 .send(Message::Close(Some(CloseFrame {
                     code: 4401,
@@ -709,13 +1055,7 @@ async fn handle_agent_socket(socket: WebSocket, state: AppState) {
                 })))
                 .await;
             return;
-        };
-
-        let _ = sqlx::query("UPDATE mesh_enroll_codes SET used_at = ? WHERE code_hash = ?")
-            .bind(now)
-            .bind(&chash)
-            .execute(&state.db)
-            .await;
+        }
 
         let mut rnd = [0u8; 24];
         rand::thread_rng().fill_bytes(&mut rnd);
@@ -725,12 +1065,12 @@ async fn handle_agent_socket(socket: WebSocket, state: AppState) {
         rand::thread_rng().fill_bytes(&mut nid_rnd);
         node_id = format!("vps_{}", hex::encode(nid_rnd));
 
-        let _ = sqlx::query(
+        let insert = sqlx::query(
             "INSERT INTO mesh_nodes (id, name, hostname, platform, arch, agent_version, token_hash, status, last_seen, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, 'online', ?, ?)",
         )
         .bind(&node_id)
-        .bind(info_name)
+        .bind(&info_name)
         .bind(hostname)
         .bind(platform)
         .bind(arch)
@@ -740,28 +1080,53 @@ async fn handle_agent_socket(socket: WebSocket, state: AppState) {
         .bind(now)
         .execute(&state.db)
         .await;
+        if let Err(e) = insert {
+            tracing::error!("mesh: node insert failed: {e}");
+            let _ = sink
+                .send(Message::Close(Some(CloseFrame {
+                    code: 1011,
+                    reason: "enroll error".into(),
+                })))
+                .await;
+            return;
+        }
 
-        let _ = sink
+        if sink
             .send(Message::Text(
                 json!({ "t": "enroll_ok", "nodeId": node_id, "token": token })
                     .to_string()
                     .into(),
             ))
-            .await;
+            .await
+            .is_err()
+        {
+            return;
+        }
     } else if let (Some(nid), Some(tok)) = (
         hello.get("nodeId").and_then(|s| s.as_str()),
         hello.get("token").and_then(|s| s.as_str()),
     ) {
         let thash = hex::encode(Sha256::digest(tok.as_bytes()));
-        let exists: Option<String> = sqlx::query_scalar(
+        let exists = sqlx::query_scalar::<_, String>(
             "SELECT id FROM mesh_nodes WHERE id = ? AND token_hash = ? LIMIT 1",
         )
         .bind(nid)
         .bind(&thash)
         .fetch_optional(&state.db)
-        .await
-        .ok()
-        .flatten();
+        .await;
+        let exists = match exists {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::error!("mesh: auth query failed: {e}");
+                let _ = sink
+                    .send(Message::Close(Some(CloseFrame {
+                        code: 1011,
+                        reason: "auth error".into(),
+                    })))
+                    .await;
+                return;
+            }
+        };
 
         let Some(_) = exists else {
             let _ = sink
@@ -774,7 +1139,7 @@ async fn handle_agent_socket(socket: WebSocket, state: AppState) {
         };
 
         node_id = nid.to_string();
-        let _ = sqlx::query(
+        if let Err(e) = sqlx::query(
             "UPDATE mesh_nodes SET hostname = ?, platform = ?, arch = ?, agent_version = ?, status = 'online', last_seen = ? WHERE id = ?",
         )
         .bind(hostname)
@@ -784,13 +1149,20 @@ async fn handle_agent_socket(socket: WebSocket, state: AppState) {
         .bind(now)
         .bind(&node_id)
         .execute(&state.db)
-        .await;
+        .await
+        {
+            tracing::error!("mesh: node update failed: {e}");
+        }
 
-        let _ = sink
+        if sink
             .send(Message::Text(
                 json!({ "t": "ok", "nodeId": node_id }).to_string().into(),
             ))
-            .await;
+            .await
+            .is_err()
+        {
+            return;
+        }
     } else {
         let _ = sink
             .send(Message::Close(Some(CloseFrame {
@@ -803,20 +1175,35 @@ async fn handle_agent_socket(socket: WebSocket, state: AppState) {
 
     let conn_id = state.mesh_hub.next_conn_id.fetch_add(1, Ordering::Relaxed);
     let (tx, mut rx) = mpsc::channel::<String>(256);
-    state.mesh_hub.nodes.write().await.insert(
-        node_id.clone(),
-        ConnectedNode {
-            conn_id,
-            tx: tx.clone(),
-            metrics: None,
-        },
-    );
+    let kill_tx = Arc::new(watch::channel(false).0);
+    {
+        let mut nodes = state.mesh_hub.nodes.write().await;
+        if let Some(old) = nodes.insert(
+            node_id.clone(),
+            ConnectedNode {
+                conn_id,
+                tx: tx.clone(),
+                metrics: None,
+                kill_tx: Arc::clone(&kill_tx),
+            },
+        ) {
+            let _ = old.kill_tx.send_replace(true);
+        }
+    }
 
+    let mut send_kill = kill_tx.subscribe();
     let send_task = tokio::spawn(async move {
         let mut ping_interval = tokio::time::interval(Duration::from_secs(25));
         ping_interval.tick().await;
         loop {
             tokio::select! {
+                _ = wait_revoked(&mut send_kill) => {
+                    let _ = sink.send(Message::Close(Some(CloseFrame {
+                        code: 4403,
+                        reason: "revoked".into(),
+                    }))).await;
+                    break;
+                }
                 maybe_msg = rx.recv() => {
                     match maybe_msg {
                         Some(msg) => {
@@ -836,104 +1223,138 @@ async fn handle_agent_socket(socket: WebSocket, state: AppState) {
         }
     });
 
-    while let Some(Ok(msg)) = stream.next().await {
-        if matches!(msg, Message::Close(_)) {
-            break;
-        }
-        let Message::Text(txt) = msg else {
-            continue;
-        };
-        let Ok(val) = serde_json::from_str::<Value>(&txt) else {
-            continue;
-        };
-        let t = val.get("t").and_then(|s| s.as_str()).unwrap_or("");
-        match t {
-            "stat" => {
-                let metrics = val.get("metrics").cloned().unwrap_or(val.clone());
-                {
-                    let mut nodes = state.mesh_hub.nodes.write().await;
-                    if let Some(node) = nodes.get_mut(&node_id) {
-                        if node.conn_id == conn_id {
-                            node.metrics = Some(metrics);
+    let mut read_kill = kill_tx.subscribe();
+    loop {
+        tokio::select! {
+            _ = wait_revoked(&mut read_kill) => {
+                break;
+            }
+            maybe = stream.next() => {
+                let Some(Ok(msg)) = maybe else {
+                    break;
+                };
+                if matches!(msg, Message::Close(_)) {
+                    break;
+                }
+                let Message::Text(txt) = msg else {
+                    continue;
+                };
+                let Ok(val) = serde_json::from_str::<Value>(&txt) else {
+                    continue;
+                };
+                let t = val.get("t").and_then(|s| s.as_str()).unwrap_or("");
+                match t {
+                    "stat" => {
+                        let metrics = val.get("metrics").cloned().unwrap_or(val.clone());
+                        let still_current = {
+                            let mut nodes = state.mesh_hub.nodes.write().await;
+                            match nodes.get_mut(&node_id) {
+                                Some(node) if node.conn_id == conn_id => {
+                                    node.metrics = Some(metrics);
+                                    true
+                                }
+                                _ => false,
+                            }
+                        };
+                        if !still_current {
+                            break;
                         }
-                    } else {
-                        nodes.insert(
-                            node_id.clone(),
-                            ConnectedNode {
-                                conn_id,
-                                tx: tx.clone(),
-                                metrics: Some(metrics),
-                            },
-                        );
+                        let _ = sqlx::query("UPDATE mesh_nodes SET status = 'online', last_seen = ? WHERE id = ?")
+                            .bind(Utc::now().timestamp_millis())
+                            .bind(&node_id)
+                            .execute(&state.db)
+                            .await;
                     }
-                }
-                let _ = sqlx::query("UPDATE mesh_nodes SET status = 'online', last_seen = ? WHERE id = ?")
-                    .bind(Utc::now().timestamp_millis())
-                    .bind(&node_id)
-                    .execute(&state.db)
-                    .await;
-            }
-            "exec_result" | "fs_result" | "fs_ok" | "fs_error" | "upload_done" | "upload_error" => {
-                if let Some(req_id) = val.get("id").and_then(|s| s.as_str()) {
-                    if let Some(tx) = state.mesh_hub.pending_rpc.write().await.remove(req_id) {
-                        let _ = tx.send(val);
-                    }
-                }
-            }
-            "download_meta" => {
-                if let Some(req_id) = val.get("id").and_then(|s| s.as_str()) {
-                    if let Some(dl) = state.mesh_hub.pending_downloads.write().await.get_mut(req_id) {
-                        if let Some(mtx) = dl.meta_tx.take() {
-                            let _ = mtx.send(Ok(val));
-                        }
-                    }
-                }
-            }
-            "download_chunk" => {
-                if let (Some(req_id), Some(d)) = (
-                    val.get("id").and_then(|s| s.as_str()),
-                    val.get("d").and_then(|s| s.as_str()),
-                ) {
-                    if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(d) {
-                        if let Some(dl) = state.mesh_hub.pending_downloads.read().await.get(req_id) {
-                            let _ = dl.chunk_tx.send(Ok(bytes)).await;
-                        }
-                    }
-                }
-            }
-            "download_end" | "download_error" => {
-                if let Some(req_id) = val.get("id").and_then(|s| s.as_str()) {
-                    if let Some(mut dl) = state.mesh_hub.pending_downloads.write().await.remove(req_id) {
-                        if t == "download_error" {
-                            let msg = val.get("error").and_then(|s| s.as_str()).unwrap_or("download error").to_string();
-                            if let Some(mtx) = dl.meta_tx.take() {
-                                let _ = mtx.send(Err(msg));
+                    "exec_result" | "fs_result" | "fs_ok" | "fs_error" | "upload_done" | "upload_error" => {
+                        if let Some(req_id) = val.get("id").and_then(|s| s.as_str()) {
+                            let pending = {
+                                let mut rpc = state.mesh_hub.pending_rpc.write().await;
+                                if rpc.get(req_id).map(|p| p.node_id == node_id).unwrap_or(false) {
+                                    rpc.remove(req_id)
+                                } else {
+                                    None
+                                }
+                            };
+                            if let Some(p) = pending {
+                                let _ = p.tx.send(val);
                             }
                         }
                     }
-                }
-            }
-            "pty_started" | "pty_out" | "pty_exit" => {
-                if let Some(pty_id) = val.get("ptyId").and_then(|s| s.as_str()) {
-                    if let Some(btx) = state.mesh_hub.pty_browsers.read().await.get(pty_id) {
-                        let _ = btx.try_send(txt.to_string());
+                    "download_meta" => {
+                        if let Some(req_id) = val.get("id").and_then(|s| s.as_str()) {
+                            let mut dls = state.mesh_hub.pending_downloads.write().await;
+                            if let Some(dl) = dls.get_mut(req_id) {
+                                if dl.node_id == node_id {
+                                    if let Some(mtx) = dl.meta_tx.take() {
+                                        let _ = mtx.send(Ok(val));
+                                    }
+                                }
+                            }
+                        }
                     }
+                    "download_chunk" => {
+                        if let (Some(req_id), Some(d)) = (
+                            val.get("id").and_then(|s| s.as_str()),
+                            val.get("d").and_then(|s| s.as_str()),
+                        ) {
+                            if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(d) {
+                                let tx = {
+                                    let dls = state.mesh_hub.pending_downloads.read().await;
+                                    match dls.get(req_id) {
+                                        Some(dl) if dl.node_id == node_id => Some(dl.chunk_tx.clone()),
+                                        _ => None,
+                                    }
+                                };
+                                if let Some(tx) = tx {
+                                    let _ = tx.send(Ok(bytes)).await;
+                                }
+                            }
+                        }
+                    }
+                    "download_end" | "download_error" => {
+                        if let Some(req_id) = val.get("id").and_then(|s| s.as_str()) {
+                            let removed = {
+                                let mut dls = state.mesh_hub.pending_downloads.write().await;
+                                if dls.get(req_id).map(|d| d.node_id == node_id).unwrap_or(false) {
+                                    dls.remove(req_id)
+                                } else {
+                                    None
+                                }
+                            };
+                            if let Some(mut dl) = removed {
+                                if t == "download_error" {
+                                    let msg = val
+                                        .get("error")
+                                        .and_then(|s| s.as_str())
+                                        .unwrap_or("download error")
+                                        .to_string();
+                                    if let Some(mtx) = dl.meta_tx.take() {
+                                        let _ = mtx.send(Err(msg.clone()));
+                                    }
+                                    let _ = dl.chunk_tx.try_send(Err(msg));
+                                }
+                            }
+                        }
+                    }
+                    "pty_started" | "pty_out" | "pty_exit" => {
+                        if let Some(pty_id) = val.get("ptyId").and_then(|s| s.as_str()) {
+                            let tx = {
+                                let browsers = state.mesh_hub.pty_browsers.read().await;
+                                browsers.get(pty_id).cloned()
+                            };
+                            if let Some(btx) = tx {
+                                let _ = btx.try_send(txt.to_string());
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
-            _ => {}
         }
     }
 
     send_task.abort();
-    let removed_current = {
-        let mut nodes = state.mesh_hub.nodes.write().await;
-        if nodes.get(&node_id).map(|n| n.conn_id) == Some(conn_id) {
-            nodes.remove(&node_id);
-            true
-        } else {
-            false
-        }
-    };
+    let removed_current = state.mesh_hub.disconnect_node(&node_id, conn_id).await;
     if removed_current {
         let _ = sqlx::query("UPDATE mesh_nodes SET status = 'offline', last_seen = ? WHERE id = ?")
             .bind(Utc::now().timestamp_millis())

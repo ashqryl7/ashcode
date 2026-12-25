@@ -126,11 +126,8 @@ WantedBy=multi-user.target
 EOF
 
   systemctl daemon-reload
-  if [ "$UPGRADE" = "1" ]; then
-    systemctl restart mesh-agent < /dev/null || systemctl enable --now mesh-agent < /dev/null
-  else
-    systemctl enable --now mesh-agent < /dev/null
-  fi
+  systemctl enable mesh-agent >/dev/null 2>&1 || true
+  systemctl restart mesh-agent < /dev/null
 
   sleep 2
   echo ">> installed (systemd). service status:"
