@@ -1192,7 +1192,7 @@ async fn handle_agent_socket(socket: WebSocket, state: AppState) {
     }
 
     let mut send_kill = kill_tx.subscribe();
-    let send_task = tokio::spawn(async move {
+    let mut send_task = tokio::spawn(async move {
         let mut ping_interval = tokio::time::interval(Duration::from_secs(25));
         ping_interval.tick().await;
         loop {
@@ -1224,9 +1224,11 @@ async fn handle_agent_socket(socket: WebSocket, state: AppState) {
     });
 
     let mut read_kill = kill_tx.subscribe();
+    let mut was_revoked = false;
     loop {
         tokio::select! {
             _ = wait_revoked(&mut read_kill) => {
+                was_revoked = true;
                 break;
             }
             maybe = stream.next() => {
@@ -1353,6 +1355,10 @@ async fn handle_agent_socket(socket: WebSocket, state: AppState) {
         }
     }
 
+    if was_revoked {
+        // Allow the send task to flush the 4403 close frame before aborting it.
+        let _ = tokio::time::timeout(Duration::from_millis(500), &mut send_task).await;
+    }
     send_task.abort();
     let removed_current = state.mesh_hub.disconnect_node(&node_id, conn_id).await;
     if removed_current {
