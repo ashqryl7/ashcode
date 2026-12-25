@@ -158,12 +158,17 @@ export function uploadVpsFile(
     }
     xhr.onload = () => {
       try {
-        const res = JSON.parse(xhr.responseText) as VpsUploadResponse
+        const res = JSON.parse(xhr.responseText) as VpsUploadResponse & { error?: string; message?: string }
         const first = res.results?.[0]
         if (xhr.status >= 200 && xhr.status < 300 && res.success && first?.ok) {
           resolve({ name: file.name, path: first.path, ok: true, size: first.size })
         } else {
-          resolve({ name: file.name, path: first?.path ?? destDir, ok: false, error: first?.error ?? 'upload failed' })
+          resolve({
+            name: file.name,
+            path: first?.path ?? destDir,
+            ok: false,
+            error: first?.error ?? res.error ?? res.message ?? `upload failed (HTTP ${xhr.status})`,
+          })
         }
       } catch {
         resolve({ name: file.name, path: destDir, ok: false, error: `upload failed (HTTP ${xhr.status})` })

@@ -747,7 +747,10 @@ pub async fn proxy_opencode(
 }
 
 fn strip_proxy_prefix(path_and_query: &str) -> String {
-    if let Some(rest) = path_and_query.strip_prefix("/api/opencode-proxy/repos/") {
+    if let Some(rest) = path_and_query
+        .strip_prefix("/api/opencode-proxy/repos/")
+        .or_else(|| path_and_query.strip_prefix("/api/opencode/repos/"))
+    {
         if let Some(slash_idx) = rest.find('/') {
             return rest[slash_idx..].to_string();
         }

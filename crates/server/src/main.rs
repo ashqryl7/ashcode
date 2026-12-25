@@ -9,7 +9,7 @@ mod routes;
 mod state;
 mod updater;
 
-use crate::auth::{auth_info_routes, auth_routes, require_auth};
+use crate::auth::{auth_info_routes, auth_routes, require_auth, resolve_session_and_user};
 use crate::config::AppConfig;
 use crate::opencode::{opencode_proxy_routes, sse_routes, OpenCodeSupervisor, SseAggregator};
 use crate::routes::files::{file_routes, filesystem_routes, ssh_routes};
@@ -17,8 +17,8 @@ use crate::routes::health::health_routes;
 use crate::routes::mesh::{mesh_agent_routes, mesh_node_routes, MeshHub};
 use crate::routes::repos::repo_routes;
 use crate::routes::settings::{
-    mcp_oauth_protected_routes, mcp_oauth_public_routes, oauth_routes, providers_routes,
-    settings_routes,
+    get_or_create_internal_token, mcp_oauth_protected_routes, mcp_oauth_public_routes,
+    oauth_routes, providers_routes, settings_routes,
 };
 use crate::routes::terminal::{terminal_routes, TerminalManager};
 use crate::routes::workflows::{
@@ -28,9 +28,12 @@ use crate::routes::workflows::{
     tts_routes, LogRingBuffer,
 };
 use crate::state::AppState;
-use axum::http::{header, HeaderValue, Method};
-use axum::middleware;
+use axum::extract::{Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::Router;
+use base64::Engine;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -42,6 +45,57 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
+
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    let a = a.as_bytes();
+    let b = b.as_bytes();
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn internal_token_from_headers(headers: &HeaderMap) -> Option<String> {
+    let raw = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())?
+        .trim();
+    if let Some(bearer) = raw.strip_prefix("Bearer ") {
+        let tok = bearer.trim();
+        return (!tok.is_empty()).then(|| tok.to_string());
+    }
+    if let Some(basic) = raw.strip_prefix("Basic ") {
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(basic.trim())
+            .ok()?;
+        let text = String::from_utf8(decoded).ok()?;
+        let (_, password) = text.split_once(':')?;
+        return (!password.is_empty()).then(|| password.to_string());
+    }
+    None
+}
+
+async fn require_opencode_proxy_auth(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    if let Ok(Some(_)) = resolve_session_and_user(&state, req.headers()).await {
+        return Ok(next.run(req).await);
+    }
+    if let Some(tok) = internal_token_from_headers(req.headers()) {
+        if let Ok(expected) = get_or_create_internal_token(&state).await {
+            if constant_time_eq(&tok, &expected) {
+                return Ok(next.run(req).await);
+            }
+        }
+    }
+    Err(StatusCode::UNAUTHORIZED)
+}
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -151,7 +205,13 @@ async fn main() -> anyhow::Result<()> {
         .nest("/api/auth-info", auth_info_routes())
         .nest("/api/health", health_routes())
         .nest("/api/mcp-oauth-proxy", mcp_oauth_public_routes())
-        .nest("/api/opencode-proxy", opencode_proxy_routes())
+        .nest(
+            "/api/opencode-proxy",
+            opencode_proxy_routes().layer(middleware::from_fn_with_state(
+                state.clone(),
+                require_opencode_proxy_auth,
+            )),
+        )
         .nest("/api/nodes", mesh_node_routes())
         .nest("/agent", mesh_agent_routes())
         .nest("/api", protected_api)

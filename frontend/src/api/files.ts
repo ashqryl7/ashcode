@@ -68,6 +68,7 @@ export async function applyFilePatches(path: string, patches: PatchOperation[]):
   const url = getFileApiUrl(path)
   return fetchWrapper(url, {
     method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ patches }),
   })
 }

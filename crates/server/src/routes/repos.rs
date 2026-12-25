@@ -1759,12 +1759,14 @@ async fn build_project_config_json(state: &AppState, repo_id: i64, dir: &StdPath
             hash = Some(h);
             if let Ok(parsed) = serde_json::from_slice::<Value>(&bytes) {
                 let r_actions = parsed
-                    .get("actions")
+                    .get("projectActions")
+                    .or_else(|| parsed.get("actions"))
                     .and_then(|v| v.as_array())
                     .cloned()
                     .unwrap_or_default();
                 let r_setup = parsed
-                    .get("worktreeSetup")
+                    .get("setupWorktree")
+                    .or_else(|| parsed.get("worktreeSetup"))
                     .or_else(|| parsed.get("setup"))
                     .and_then(|v| v.as_array())
                     .cloned()

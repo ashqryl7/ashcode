@@ -263,6 +263,10 @@ pub fn stt_routes() -> Router<AppState> {
 
 // === SCHEDULES IMPLEMENTATION ===
 
+fn opencode_data_ref(val: &Value) -> &Value {
+    val.get("data").unwrap_or(val)
+}
+
 fn row_to_schedule_job(r: &sqlx::sqlite::SqliteRow) -> AppResult<Value> {
     let skill_raw: Option<String> = r.try_get("skill_metadata").ok().flatten();
     let perm_raw: Option<String> = r.try_get("permission_config").ok().flatten();
@@ -607,21 +611,75 @@ async fn update_repo_schedule(
         .await?
         .ok_or_else(|| AppError::NotFound("Schedule not found".to_string()))?;
 
-    let cur = row_to_schedule_job(&existing)?;
     let now = Utc::now().timestamp_millis();
+    let get_str = |key: &str, col: &str| -> Option<String> {
+        body.get(key)
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .or_else(|| existing.try_get::<Option<String>, _>(col).ok().flatten())
+    };
+    let get_bool = |key: &str, col: &str, default: bool| -> bool {
+        body.get(key)
+            .and_then(|v| v.as_bool())
+            .or_else(|| existing.try_get::<bool, _>(col).ok())
+            .unwrap_or(default)
+    };
+    let get_i64 = |key: &str, col: &str| -> Option<i64> {
+        body.get(key)
+            .and_then(|v| v.as_i64())
+            .or_else(|| existing.try_get::<Option<i64>, _>(col).ok().flatten())
+    };
+    let get_json_str = |key: &str, col: &str| -> Option<String> {
+        body.get(key)
+            .filter(|v| !v.is_null())
+            .map(|v| v.to_string())
+            .or_else(|| existing.try_get::<Option<String>, _>(col).ok().flatten())
+    };
 
-    let name = body.get("name").and_then(|s| s.as_str()).unwrap_or_else(|| cur["name"].as_str().unwrap_or(""));
-    let prompt = body.get("prompt").and_then(|s| s.as_str()).unwrap_or_else(|| cur["prompt"].as_str().unwrap_or(""));
-    let enabled = body.get("enabled").and_then(|b| b.as_bool()).unwrap_or_else(|| cur["enabled"].as_bool().unwrap_or(true));
-    let interval = body.get("intervalMinutes").and_then(|n| n.as_i64()).or_else(|| cur["intervalMinutes"].as_i64());
+    let name = get_str("name", "name").unwrap_or_default();
+    let prompt = get_str("prompt", "prompt").unwrap_or_default();
+    let description = get_str("description", "description");
+    let enabled = get_bool("enabled", "enabled", true);
+    let schedule_mode = get_str("scheduleMode", "schedule_mode")
+        .unwrap_or_else(|| "interval".to_string());
+    let interval = get_i64("intervalMinutes", "interval_minutes").or_else(|| {
+        body.get("intervalMinutes").and_then(|v| v.as_i64())
+    });
+    let cron_expression = get_str("cronExpression", "cron_expression");
+    let timezone = get_str("timezone", "timezone");
+    let agent_slug = get_str("agentSlug", "agent_slug");
+    let model = get_str("model", "model");
+    let skill_metadata = get_json_str("skillMetadata", "skill_metadata");
+    let permission_config = get_json_str("permissionConfig", "permission_config");
+    let mcp_servers = get_json_str("mcpServers", "mcp_servers");
+    let branch = get_str("branch", "branch");
+    let workspace_mode = get_str("workspaceMode", "workspace_mode")
+        .unwrap_or_else(|| "worktree".to_string());
+    let next_run_at = if schedule_mode == "interval" {
+        interval.map(|m| now + m * 60_000)
+    } else {
+        existing.try_get::<Option<i64>, _>("next_run_at").ok().flatten()
+    };
 
     sqlx::query(
-        "UPDATE schedule_jobs SET name = ?, prompt = ?, enabled = ?, interval_minutes = ?, updated_at = ? WHERE id = ? AND repo_id = ?",
+        "UPDATE schedule_jobs SET name = ?, description = ?, prompt = ?, enabled = ?, schedule_mode = ?, interval_minutes = ?, cron_expression = ?, timezone = ?, agent_slug = ?, model = ?, skill_metadata = ?, permission_config = ?, mcp_servers = ?, branch = ?, workspace_mode = ?, next_run_at = ?, updated_at = ? WHERE id = ? AND repo_id = ?",
     )
     .bind(name)
+    .bind(description)
     .bind(prompt)
     .bind(enabled)
+    .bind(schedule_mode)
     .bind(interval)
+    .bind(cron_expression)
+    .bind(timezone)
+    .bind(agent_slug)
+    .bind(model)
+    .bind(skill_metadata)
+    .bind(permission_config)
+    .bind(mcp_servers)
+    .bind(branch)
+    .bind(workspace_mode)
+    .bind(next_run_at)
     .bind(now)
     .bind(job_id)
     .bind(id)
@@ -675,7 +733,12 @@ async fn trigger_schedule_run(
     )
     .await
     .ok();
-    let sess_id = sess.as_ref().and_then(|v| v.get("id").and_then(|s| s.as_str()).map(str::to_string));
+    let sess_id = sess.as_ref().and_then(|v| {
+        opencode_data_ref(v)
+            .get("id")
+            .and_then(|s| s.as_str())
+            .map(str::to_string)
+    });
 
     if let Some(ref sid) = sess_id {
         let _ = call_opencode_json(
@@ -1263,7 +1326,10 @@ async fn create_multi_run(
 
         match sess {
             Ok(s) => {
-                let sid = s.get("id").and_then(|v| v.as_str()).map(str::to_string);
+                let sid = opencode_data_ref(&s)
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string);
                 if let Some(ref session_id) = sid {
                     let _ = call_opencode_json(
                         &state,

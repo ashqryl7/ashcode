@@ -459,9 +459,11 @@ async fn patch_opencode_config(
 }
 
 async fn get_opencode_config_effective(State(state): State<AppState>) -> AppResult<Json<Value>> {
-    let val = call_opencode_json(&state, Method::GET, "/api/config", None)
-        .await
-        .unwrap_or_else(|_| json!({}));
+    let val = opencode_data(
+        call_opencode_json(&state, Method::GET, "/api/config", None)
+            .await
+            .unwrap_or_else(|_| json!({})),
+    );
     Ok(Json(json!({ "entries": val })))
 }
 
@@ -1277,10 +1279,20 @@ async fn post_model_state(
     Ok(Json(st))
 }
 
+
+fn opencode_data(val: Value) -> Value {
+    match val {
+        Value::Object(mut map) => map.remove("data").unwrap_or(Value::Object(map)),
+        other => other,
+    }
+}
+
 async fn list_provider_credentials(State(state): State<AppState>) -> AppResult<Json<Value>> {
-    let val = call_opencode_json(&state, Method::GET, "/api/integration", None)
-        .await
-        .unwrap_or_else(|_| json!([]));
+    let val = opencode_data(
+        call_opencode_json(&state, Method::GET, "/api/integration", None)
+            .await
+            .unwrap_or_else(|_| json!([])),
+    );
     let mut providers = Vec::new();
     if let Some(arr) = val.as_array() {
         for item in arr {
@@ -1306,9 +1318,11 @@ async fn get_provider_cred_status(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> AppResult<Json<Value>> {
-    let val = call_opencode_json(&state, Method::GET, &format!("/api/integration/{id}"), None)
-        .await
-        .unwrap_or_else(|_| json!({}));
+    let val = opencode_data(
+        call_opencode_json(&state, Method::GET, &format!("/api/integration/{id}"), None)
+            .await
+            .unwrap_or_else(|_| json!({})),
+    );
     let has = val
         .get("connections")
         .and_then(|c| c.as_array())
@@ -1350,9 +1364,11 @@ async fn delete_provider_cred(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> AppResult<Json<Value>> {
-    let val = call_opencode_json(&state, Method::GET, &format!("/api/integration/{id}"), None)
-        .await
-        .unwrap_or_else(|_| json!({}));
+    let val = opencode_data(
+        call_opencode_json(&state, Method::GET, &format!("/api/integration/{id}"), None)
+            .await
+            .unwrap_or_else(|_| json!({})),
+    );
     if let Some(conns) = val.get("connections").and_then(|c| c.as_array()) {
         for c in conns {
             if c.get("type").and_then(|t| t.as_str()) == Some("credential") {
@@ -1374,9 +1390,11 @@ async fn delete_provider_cred(
 // === OAUTH & MCP OAUTH ===
 
 async fn oauth_auth_methods(State(state): State<AppState>) -> AppResult<Json<Value>> {
-    let val = call_opencode_json(&state, Method::GET, "/api/integration", None)
-        .await
-        .unwrap_or_else(|_| json!([]));
+    let val = opencode_data(
+        call_opencode_json(&state, Method::GET, "/api/integration", None)
+            .await
+            .unwrap_or_else(|_| json!([])),
+    );
     let mut map = serde_json::Map::new();
     if let Some(arr) = val.as_array() {
         for item in arr {
@@ -1399,11 +1417,17 @@ async fn oauth_authorize(
     let res = call_opencode_json(
         &state,
         Method::POST,
-        &format!("/api/integration/{id}/oauth/connect"),
+        &format!("/api/integration/{id}/connect/oauth"),
         Some(body),
     )
     .await?;
-    Ok(Json(res))
+    let data = opencode_data(res);
+    Ok(Json(json!({
+        "attemptID": data.get("attemptID").cloned().unwrap_or(Value::Null),
+        "url": data.get("url").cloned().unwrap_or(Value::Null),
+        "instructions": data.get("instructions").cloned().unwrap_or(Value::Null),
+        "mode": data.get("mode").cloned().unwrap_or(Value::Null),
+    })))
 }
 
 async fn oauth_status(
@@ -1413,11 +1437,23 @@ async fn oauth_status(
     let res = call_opencode_json(
         &state,
         Method::GET,
-        &format!("/api/integration/{id}/oauth/{attempt_id}"),
+        &format!("/api/integration/{id}/connect/oauth/{attempt_id}"),
         None,
     )
     .await?;
-    Ok(Json(res))
+    let data = opencode_data(res);
+    let status = data
+        .get("status")
+        .and_then(|s| s.as_str())
+        .unwrap_or("unknown");
+    if status == "failed" {
+        Ok(Json(json!({
+            "status": status,
+            "message": data.get("message").cloned().unwrap_or(Value::Null),
+        })))
+    } else {
+        Ok(Json(json!({ "status": status })))
+    }
 }
 
 async fn oauth_callback(
@@ -1425,11 +1461,17 @@ async fn oauth_callback(
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> AppResult<Json<Value>> {
-    let _ = call_opencode_json(
+    let attempt_id = body
+        .get("attemptID")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| AppError::BadRequest("attemptID is required".to_string()))?;
+    let code = body.get("code").cloned().unwrap_or(Value::Null);
+    call_opencode_json(
         &state,
         Method::POST,
-        &format!("/api/integration/{id}/oauth/callback"),
-        Some(body),
+        &format!("/api/integration/{id}/connect/oauth/{attempt_id}/complete"),
+        Some(json!({ "code": code })),
     )
     .await?;
     Ok(Json(json!({ "success": true })))
@@ -1442,7 +1484,7 @@ async fn oauth_cancel(
     let _ = call_opencode_json(
         &state,
         Method::DELETE,
-        &format!("/api/integration/{id}/oauth/{attempt_id}"),
+        &format!("/api/integration/{id}/connect/oauth/{attempt_id}"),
         None,
     )
     .await;
