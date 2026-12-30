@@ -580,6 +580,7 @@ async fn opencode_discover_models(
     State(state): State<AppState>,
     Query(q): Query<DiscoverModelsQuery>,
 ) -> AppResult<Json<Value>> {
+    let _refresh = q.refresh.unwrap_or(false);
     let base = q.base_url.trim();
     if base.is_empty() {
         return Err(AppError::BadRequest("baseUrl is required".to_string()));
@@ -658,7 +659,9 @@ async fn opencode_discover_models(
         return Ok(Json(json!({ "models": [], "cached": false })));
     }
     if let Some(err) = last_error {
-        return Err(AppError::BadGateway(err));
+        // Use 400 instead of 502: Cloudflare replaces origin 502 bodies with its own
+        // generic error page, hiding the actionable provider message from the UI.
+        return Err(AppError::BadRequest(err));
     }
     Ok(Json(json!({ "models": [], "cached": false })))
 }
