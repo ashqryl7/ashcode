@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Loader2, Plus, RefreshCw, Search } from 'lucide-react'
@@ -93,12 +93,21 @@ export function CustomProviderDialog({ open, onOpenChange, editingId }: CustomPr
   const [manual, setManual] = useState('')
   const [search, setSearch] = useState('')
   const [discovering, setDiscovering] = useState(false)
+  const [discoverError, setDiscoverError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [existingModelCount, setExistingModelCount] = useState(0)
 
+  const initializedRef = useRef<string | null>(null)
   useEffect(() => {
-    if (!open) return
-    const providerMap = ((configFile?.content as ConfigContent | undefined))?.providers ?? {}
+    if (!open) {
+      initializedRef.current = null
+      return
+    }
+    if (!configFile) return
+    const initKey = `${editingId ?? 'new'}:${configFile.revision ?? ''}`
+    if (initializedRef.current?.startsWith(`${editingId ?? 'new'}:`)) return
+    initializedRef.current = initKey
+    const providerMap = ((configFile.content as ConfigContent | undefined))?.providers ?? {}
     const entry = editingId ? providerMap[editingId] : undefined
     setPreset('custom')
     setName(entry?.name ?? editingId ?? '')
@@ -115,10 +124,11 @@ export function CustomProviderDialog({ open, onOpenChange, editingId }: CustomPr
     setSelected(new Set(existingModels))
     setManual('')
     setSearch('')
+    setDiscoverError(null)
     const match = PRESETS.find((p) => p.baseUrl !== '' && p.baseUrl === url)
     if (match) setPreset(match.id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editingId])
+  }, [open, editingId, configFile])
 
   const handleNameChange = (value: string) => {
     setName(value)
@@ -135,6 +145,7 @@ export function CustomProviderDialog({ open, onOpenChange, editingId }: CustomPr
       return
     }
     setDiscovering(true)
+    setDiscoverError(null)
     try {
       const key = apiKey.trim() || existingKey || undefined
       const result = await settingsApi.discoverOpenCodeModels(baseUrl.trim(), key)
@@ -142,6 +153,7 @@ export function CustomProviderDialog({ open, onOpenChange, editingId }: CustomPr
       setDiscovered((prev) => Array.from(new Set([...prev, ...models])))
       if (editingId) {
         if (models.length === 0) {
+          setDiscoverError('Endpoint returned no models. Add model IDs manually below.')
           toast.info('No models discovered - add model IDs manually below')
         } else {
           toast.success(`Found ${models.length} model${models.length === 1 ? '' : 's'} - check the ones to add`)
@@ -149,13 +161,16 @@ export function CustomProviderDialog({ open, onOpenChange, editingId }: CustomPr
       } else {
         setSelected(new Set(models))
         if (models.length === 0) {
+          setDiscoverError('Endpoint returned no models. Add model IDs manually below.')
           toast.info('No models discovered - add model IDs manually below')
         } else {
           toast.success(`Discovered ${models.length} model${models.length === 1 ? '' : 's'}`)
         }
       }
     } catch (error) {
-      toast.error(getOpenCodeApiErrorMessage(error, 'Could not discover models'))
+      const msg = getOpenCodeApiErrorMessage(error, 'Could not discover models')
+      setDiscoverError(msg)
+      toast.error(msg)
     } finally {
       setDiscovering(false)
     }
@@ -206,7 +221,6 @@ export function CustomProviderDialog({ open, onOpenChange, editingId }: CustomPr
       /^[a-z0-9-]+$/.test(id.trim()) &&
       baseUrl.trim() &&
       isValidBaseUrl(baseUrl.trim()) &&
-      selected.size > 0 &&
       configFile &&
       !saving &&
       !duplicateId,
@@ -244,7 +258,7 @@ export function CustomProviderDialog({ open, onOpenChange, editingId }: CustomPr
       invalidateProviderCaches(queryClient)
       toast.success(
         editingId
-          ? `Provider ${id} updated - ${selected.size} model${selected.size === 1 ? '' : 's'} kept`
+          ? `Provider ${id} updated - ${selected.size} model${selected.size === 1 ? '' : 's'}`
           : `Provider ${id} added with ${selected.size} model${selected.size === 1 ? '' : 's'}`,
       )
       onOpenChange(false)
@@ -353,7 +367,7 @@ export function CustomProviderDialog({ open, onOpenChange, editingId }: CustomPr
                 <p className="text-xs text-muted-foreground">
                   {editingId
                     ? `${existingModelCount} existing model${existingModelCount === 1 ? '' : 's'} kept unless unchecked`
-                    : 'Discover from the endpoint or add model IDs manually. Pick at least one.'}
+                    : 'Discover from the endpoint or add model IDs manually. You can also save the provider and add models later.'}
                 </p>
               </div>
               <Button
@@ -414,6 +428,9 @@ export function CustomProviderDialog({ open, onOpenChange, editingId }: CustomPr
               <p className="text-xs text-muted-foreground">
                 No models listed yet. Use Discover, or type model IDs below (comma separated) and press Add.
               </p>
+            )}
+            {discoverError && (
+              <p className="text-xs text-destructive" role="alert">{discoverError}</p>
             )}
 
             <div className="flex flex-wrap gap-2">

@@ -500,32 +500,167 @@ async fn opencode_active_sessions() -> Json<Value> {
 struct DiscoverModelsQuery {
     base_url: String,
     api_key: Option<String>,
+    refresh: Option<bool>,
+}
+
+fn extract_model_ids(val: &Value) -> Vec<String> {
+    fn collect(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::Array(arr) => {
+                for item in arr {
+                    match item {
+                        Value::String(s) => {
+                            let s = s.trim();
+                            if !s.is_empty() {
+                                out.push(s.to_string());
+                            }
+                        }
+                        Value::Object(_) => {
+                            if let Some(id) = item
+                                .get("id")
+                                .or_else(|| item.get("name"))
+                                .and_then(|x| x.as_str())
+                            {
+                                let id = id.trim();
+                                if !id.is_empty() {
+                                    out.push(id.to_string());
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Value::Object(map) => {
+                if let Some(data) = map.get("data") {
+                    collect(data, out);
+                }
+                if let Some(models) = map.get("models") {
+                    collect(models, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut out = Vec::new();
+    collect(val, &mut out);
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|m| seen.insert(m.clone()));
+    out
+}
+
+fn upstream_error_message(status: StatusCode, body: &str) -> String {
+    if let Ok(v) = serde_json::from_str::<Value>(body) {
+        let msg = v
+            .get("error")
+            .and_then(|e| {
+                e.get("message")
+                    .and_then(|m| m.as_str())
+                    .or_else(|| e.as_str())
+            })
+            .or_else(|| v.get("message").and_then(|m| m.as_str()))
+            .or_else(|| v.get("detail").and_then(|m| m.as_str()));
+        if let Some(msg) = msg {
+            let trimmed: String = msg.trim().chars().take(300).collect();
+            if !trimmed.is_empty() {
+                return format!("Provider returned HTTP {}: {}", status.as_u16(), trimmed);
+            }
+        }
+    }
+    let trimmed: String = body.trim().chars().take(200).collect();
+    if trimmed.is_empty() {
+        format!("Provider returned HTTP {}", status.as_u16())
+    } else {
+        format!("Provider returned HTTP {}: {}", status.as_u16(), trimmed)
+    }
 }
 
 async fn opencode_discover_models(
     State(state): State<AppState>,
     Query(q): Query<DiscoverModelsQuery>,
 ) -> AppResult<Json<Value>> {
-    let url = format!("{}/models", q.base_url.trim_end_matches('/'));
-    let mut req = state.http.get(&url);
-    if let Some(ref k) = q.api_key.filter(|s| !s.is_empty()) {
-        req = req.bearer_auth(k);
+    let base = q.base_url.trim();
+    if base.is_empty() {
+        return Err(AppError::BadRequest("baseUrl is required".to_string()));
     }
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| AppError::BadRequest(format!("Failed to fetch models: {e}")))?;
-    let val = resp.json::<Value>().await.unwrap_or_else(|_| json!({}));
-    let models: Vec<String> = val
-        .get("data")
-        .and_then(|d| d.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|m| m.get("id").and_then(|id| id.as_str()).map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
-    Ok(Json(json!({ "models": models, "cached": false })))
+    let parsed = url::Url::parse(base)
+        .map_err(|_| AppError::BadRequest("Invalid baseUrl".to_string()))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(AppError::BadRequest(
+            "baseUrl must be an http or https URL".to_string(),
+        ));
+    }
+
+    let normalized = base.trim_end_matches('/').to_string();
+    let mut candidates = Vec::new();
+    if normalized.ends_with("/v1") {
+        candidates.push(format!("{normalized}/models"));
+    } else {
+        candidates.push(format!("{normalized}/v1/models"));
+        candidates.push(format!("{normalized}/models"));
+    }
+
+    let api_key = q.api_key.as_deref().unwrap_or("").trim();
+    let mut last_error: Option<String> = None;
+    let mut had_success_but_empty = false;
+
+    for url in &candidates {
+        let mut req = state
+            .http
+            .get(url)
+            .timeout(std::time::Duration::from_secs(20))
+            .header("Accept", "application/json")
+            .header("User-Agent", "AshCode");
+        if !api_key.is_empty() {
+            req = req.bearer_auth(api_key);
+        }
+        match req.send().await {
+            Ok(resp) => {
+                let status = resp.status();
+                let text = resp.text().await.unwrap_or_default();
+                if !status.is_success() {
+                    let msg = upstream_error_message(status, &text);
+                    tracing::warn!("model discovery failed for {url}: {msg}");
+                    if status != StatusCode::NOT_FOUND {
+                        last_error.get_or_insert(msg);
+                    }
+                    continue;
+                }
+                match serde_json::from_str::<Value>(&text) {
+                    Ok(val) => {
+                        let models = extract_model_ids(&val);
+                        if !models.is_empty() {
+                            return Ok(Json(json!({ "models": models, "cached": false })));
+                        }
+                        had_success_but_empty = true;
+                    }
+                    Err(_) => {
+                        if !text.trim().is_empty() {
+                            last_error.get_or_insert_with(|| {
+                                format!("Provider returned invalid JSON from {url}")
+                            });
+                        } else {
+                            had_success_but_empty = true;
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                let msg = format!("Could not reach provider endpoint: {e}");
+                tracing::warn!("model discovery request failed for {url}: {e}");
+                last_error.get_or_insert(msg);
+            }
+        }
+    }
+
+    if had_success_but_empty {
+        return Ok(Json(json!({ "models": [], "cached": false })));
+    }
+    if let Some(err) = last_error {
+        return Err(AppError::BadGateway(err));
+    }
+    Ok(Json(json!({ "models": [], "cached": false })))
 }
 
 async fn opencode_import_status(State(state): State<AppState>) -> Json<Value> {
