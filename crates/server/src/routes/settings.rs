@@ -503,6 +503,14 @@ struct DiscoverModelsQuery {
     refresh: Option<bool>,
 }
 
+fn discovery_candidates(_base: &str) -> Vec<String> {
+    Vec::new()
+}
+
+fn extract_discovery_items(_val: &Value) -> Vec<Value> {
+    Vec::new()
+}
+
 fn extract_model_ids(val: &Value) -> Vec<String> {
     fn collect(v: &Value, out: &mut Vec<String>) {
         match v {
@@ -1713,3 +1721,117 @@ async fn serve_background(
         Err(_) => (StatusCode::NOT_FOUND, "Not found").into_response(),
     }
 }
+
+#[cfg(test)]
+mod discovery_tests {
+    use super::*;
+
+    #[test]
+    fn discovery_items_preserve_context_output_capabilities_and_reasoning_variants() {
+        let payload = json!({
+            "object": "list",
+            "data": [{
+                "id": "wandb/deepseek-ai/DeepSeek-V4.1-Flash-1214",
+                "name": "DeepSeek V4.1-Flash-1214",
+                "capabilities": {
+                    "vision": true,
+                    "pdf": false,
+                    "audioInput": false,
+                    "videoInput": false,
+                    "tools": true,
+                    "reasoning": true,
+                    "contextWindow": 1048576,
+                    "maxOutput": 1048576
+                },
+                "context_length": 1048576,
+                "max_completion_tokens": 1048576,
+                "architecture": {
+                    "input_modalities": ["text", "image"],
+                    "output_modalities": ["text"]
+                },
+                "supported_parameters": ["temperature", "tools", "reasoning"],
+                "reasoning": {
+                    "supported": true,
+                    "status": "enabled_default",
+                    "toggle": true,
+                    "effort": ["low", "high", "max"]
+                }
+            }]
+        });
+
+        let items = extract_discovery_items(&payload);
+        assert_eq!(items.len(), 1);
+        let item = &items[0];
+        assert_eq!(item["id"], json!("wandb/deepseek-ai/DeepSeek-V4.1-Flash-1214"));
+        assert_eq!(item["name"], json!("DeepSeek V4.1-Flash-1214"));
+        assert_eq!(item["limit"]["context"], json!(1048576));
+        assert_eq!(item["limit"]["output"], json!(1048576));
+        assert_eq!(item["capabilities"]["tools"], json!(true));
+        assert_eq!(item["capabilities"]["input"], json!(["text", "image"]));
+        assert_eq!(item["capabilities"]["reasoning"]["supported"], json!(true));
+        assert_eq!(
+            item["capabilities"]["reasoning"]["effort"],
+            json!(["low", "high", "max"])
+        );
+        assert_eq!(item["variants"][0]["id"], json!("none"));
+        assert_eq!(
+            item["variants"][0]["body"]["chat_template_kwargs"]["enable_thinking"],
+            json!(false)
+        );
+    }
+
+    #[test]
+    fn discovery_items_use_thinking_variant_for_disabled_default_reasoning() {
+        let payload = json!({
+            "data": [{
+                "id": "google/gemma-4-31B-it",
+                "reasoning": {
+                    "supported": true,
+                    "status": "disabled_default",
+                    "toggle": true
+                }
+            }]
+        });
+
+        let items = extract_discovery_items(&payload);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["variants"][0]["id"], json!("thinking"));
+        assert_eq!(
+            items[0]["variants"][0]["body"]["chat_template_kwargs"]["enable_thinking"],
+            json!(true)
+        );
+    }
+
+    #[test]
+    fn discovery_items_handle_plain_lists_and_models_objects_without_duplicates() {
+        let payload = json!({
+            "models": [
+                "gpt-4o",
+                { "id": "gpt-4o-mini", "name": "GPT-4o mini" },
+                "gpt-4o"
+            ]
+        });
+
+        let items = extract_discovery_items(&payload);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["id"], json!("gpt-4o"));
+        assert_eq!(items[1]["id"], json!("gpt-4o-mini"));
+        assert_eq!(items[1]["name"], json!("GPT-4o mini"));
+    }
+
+    #[test]
+    fn discovery_candidates_handle_v1_and_root_base_urls() {
+        assert_eq!(
+            discovery_candidates("https://gateway.example.com/v1/"),
+            vec!["https://gateway.example.com/v1/models"]
+        );
+        assert_eq!(
+            discovery_candidates("https://gateway.example.com"),
+            vec![
+                "https://gateway.example.com/v1/models",
+                "https://gateway.example.com/models"
+            ]
+        );
+    }
+}
+
