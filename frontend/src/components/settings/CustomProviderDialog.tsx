@@ -13,7 +13,7 @@ import type { DiscoveredModel } from '@/api/types/settings'
 import { getOpenCodeApiErrorMessage } from '@/lib/opencode-errors'
 import { invalidateConfigCaches, invalidateProviderCaches } from '@/lib/queryInvalidation'
 import { useOpenCodeConfigFile } from '@/hooks/useOpenCodeConfigFile'
-import { buildProviderModels } from './customProviderModels'
+import { buildProviderModels, type CustomModelEntry } from './customProviderModels'
 
 /** t86: opencode v2 custom-provider schema - `providers` (plural) section:
  *  { name, package: "aisdk:@ai-sdk/openai-compatible", settings: { baseURL, apiKey }, models } */
