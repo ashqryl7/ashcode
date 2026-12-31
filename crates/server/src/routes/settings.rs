@@ -503,59 +503,311 @@ struct DiscoverModelsQuery {
     refresh: Option<bool>,
 }
 
-fn discovery_candidates(_base: &str) -> Vec<String> {
-    Vec::new()
+fn discovery_candidates(base: &str) -> Vec<String> {
+    let normalized = base.trim().trim_end_matches('/').to_string();
+    if normalized.ends_with("/v1") {
+        vec![format!("{normalized}/models")]
+    } else {
+        vec![
+            format!("{normalized}/v1/models"),
+            format!("{normalized}/models"),
+        ]
+    }
 }
 
-fn extract_discovery_items(_val: &Value) -> Vec<Value> {
-    Vec::new()
+fn positive_i64(v: &Value) -> Option<i64> {
+    let n = v
+        .as_i64()
+        .or_else(|| v.as_u64().and_then(|n| i64::try_from(n).ok()))
+        .or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64))
+        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))?;
+    (n > 0).then_some(n)
 }
 
-fn extract_model_ids(val: &Value) -> Vec<String> {
-    fn collect(v: &Value, out: &mut Vec<String>) {
-        match v {
-            Value::Array(arr) => {
-                for item in arr {
-                    match item {
-                        Value::String(s) => {
-                            let s = s.trim();
-                            if !s.is_empty() {
-                                out.push(s.to_string());
-                            }
+fn collect_raw_models(v: &Value, out: &mut Vec<serde_json::Map<String, Value>>) {
+    match v {
+        Value::Array(arr) => {
+            for item in arr {
+                match item {
+                    Value::String(s) => {
+                        let id = s.trim();
+                        if !id.is_empty() {
+                            let mut map = serde_json::Map::new();
+                            map.insert("id".into(), json!(id));
+                            out.push(map);
                         }
-                        Value::Object(_) => {
-                            if let Some(id) = item
-                                .get("id")
-                                .or_else(|| item.get("name"))
-                                .and_then(|x| x.as_str())
-                            {
-                                let id = id.trim();
-                                if !id.is_empty() {
-                                    out.push(id.to_string());
-                                }
-                            }
-                        }
-                        _ => {}
                     }
+                    Value::Object(map) => {
+                        if let Some(id) = map
+                            .get("id")
+                            .or_else(|| map.get("name"))
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                        {
+                            let mut copy = map.clone();
+                            copy.entry("id".to_string())
+                                .or_insert_with(|| json!(id));
+                            out.push(copy);
+                        } else {
+                            if let Some(data) = map.get("data") {
+                                collect_raw_models(data, out);
+                            }
+                            if let Some(models) = map.get("models") {
+                                collect_raw_models(models, out);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
-            Value::Object(map) => {
-                if let Some(data) = map.get("data") {
-                    collect(data, out);
-                }
-                if let Some(models) = map.get("models") {
-                    collect(models, out);
+        }
+        Value::Object(map) => {
+            if let Some(data) = map.get("data") {
+                collect_raw_models(data, out);
+            }
+            if let Some(models) = map.get("models") {
+                collect_raw_models(models, out);
+            }
+            if !map.contains_key("data") && !map.contains_key("models") {
+                if let Some(id) = map
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    let mut copy = map.clone();
+                    copy.insert("id".into(), json!(id));
+                    out.push(copy);
                 }
             }
-            _ => {}
+        }
+        _ => {}
+    }
+}
+
+fn normalize_discovery_entry(id: String, map: &serde_json::Map<String, Value>) -> Value {
+    let caps_raw = map.get("capabilities").and_then(Value::as_object);
+    let arch = map.get("architecture").and_then(Value::as_object);
+    let reasoning_raw = map.get("reasoning");
+    let reasoning_obj = reasoning_raw.and_then(Value::as_object);
+    let supported_params = map.get("supported_parameters").and_then(Value::as_array);
+
+    let name = map
+        .get("name")
+        .or_else(|| map.get("display_name"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let context = positive_i64(
+        map.get("context_length")
+            .or_else(|| map.get("max_context_length"))
+            .or_else(|| map.get("context_window"))
+            .or_else(|| {
+                map.get("top_provider")
+                    .and_then(|t| t.get("context_length"))
+            })
+            .or_else(|| caps_raw.and_then(|c| c.get("contextWindow")))
+            .or_else(|| map.get("limit").and_then(|l| l.get("context")))
+            .unwrap_or(&Value::Null),
+    );
+    let output_raw = positive_i64(
+        map.get("max_completion_tokens")
+            .or_else(|| map.get("max_output_tokens"))
+            .or_else(|| {
+                map.get("top_provider")
+                    .and_then(|t| t.get("max_completion_tokens"))
+            })
+            .or_else(|| caps_raw.and_then(|c| c.get("maxOutput")))
+            .or_else(|| map.get("limit").and_then(|l| l.get("output")))
+            .unwrap_or(&Value::Null),
+    );
+    let output = match (output_raw, context) {
+        (Some(out), Some(ctx)) => Some(out.min(ctx)),
+        (out, _) => out,
+    };
+
+    let mut out = serde_json::Map::new();
+    out.insert("id".into(), json!(id));
+    if let Some(name) = &name {
+        out.insert("name".into(), json!(name));
+    }
+    if context.is_some() || output.is_some() {
+        let mut limit = serde_json::Map::new();
+        if let Some(ctx) = context {
+            limit.insert("context".into(), json!(ctx));
+        }
+        if let Some(out) = output {
+            limit.insert("output".into(), json!(out));
+        }
+        out.insert("limit".into(), Value::Object(limit));
+    }
+
+    let has_capability_data = caps_raw.is_some()
+        || arch.is_some()
+        || supported_params.is_some()
+        || reasoning_raw.is_some();
+    if has_capability_data {
+        let mut caps = serde_json::Map::new();
+        let tools = caps_raw
+            .and_then(|c| c.get("tools"))
+            .and_then(Value::as_bool)
+            .or_else(|| {
+                supported_params.map(|params| params.iter().any(|p| p.as_str() == Some("tools")))
+            });
+        if let Some(tools) = tools {
+            caps.insert("tools".into(), json!(tools));
+        }
+
+        let arch_inputs: Option<Vec<String>> = arch
+            .and_then(|a| a.get("input_modalities"))
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            });
+        let inputs: Vec<String> = if caps_raw.is_some() {
+            let flag = |key: &str| {
+                caps_raw
+                    .and_then(|c| c.get(key))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+            };
+            let mut list = vec!["text".to_string()];
+            if flag("vision") {
+                list.push("image".into());
+            }
+            if flag("pdf") {
+                list.push("pdf".into());
+            }
+            if flag("audioInput") {
+                list.push("audio".into());
+            }
+            if flag("videoInput") {
+                list.push("video".into());
+            }
+            list
+        } else {
+            arch_inputs.clone().unwrap_or_else(|| vec!["text".into()])
+        };
+        caps.insert("input".into(), json!(inputs));
+
+        let outputs: Vec<String> = arch
+            .and_then(|a| a.get("output_modalities"))
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect::<Vec<_>>()
+            })
+            .filter(|list| !list.is_empty())
+            .unwrap_or_else(|| vec!["text".into()]);
+        caps.insert("output".into(), json!(outputs));
+
+        let reasoning_supported = reasoning_obj
+            .and_then(|r| r.get("supported"))
+            .and_then(Value::as_bool)
+            .or_else(|| reasoning_raw.and_then(Value::as_bool))
+            .or_else(|| {
+                caps_raw
+                    .and_then(|c| c.get("reasoning"))
+                    .and_then(Value::as_bool)
+            })
+            .unwrap_or(false);
+        if reasoning_supported {
+            let mut reasoning = serde_json::Map::new();
+            reasoning.insert("supported".into(), json!(true));
+            let efforts: Vec<String> = reasoning_obj
+                .and_then(|r| r.get("effort").or_else(|| r.get("efforts")))
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !efforts.is_empty() {
+                reasoning.insert("effort".into(), json!(efforts));
+            }
+            caps.insert("reasoning".into(), Value::Object(reasoning));
+        }
+        out.insert("capabilities".into(), Value::Object(caps));
+
+        let status = reasoning_obj
+            .and_then(|r| r.get("status"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let toggle = reasoning_obj
+            .and_then(|r| r.get("toggle"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if reasoning_supported && toggle {
+            let (variant_id, enable_thinking) = if status == "disabled_default" {
+                ("thinking", true)
+            } else {
+                ("none", false)
+            };
+            out.insert(
+                "variants".into(),
+                json!([{
+                    "id": variant_id,
+                    "body": { "chat_template_kwargs": { "enable_thinking": enable_thinking } }
+                }]),
+            );
         }
     }
 
-    let mut out = Vec::new();
-    collect(val, &mut out);
-    let mut seen = std::collections::HashSet::new();
-    out.retain(|m| seen.insert(m.clone()));
-    out
+    Value::Object(out)
+}
+
+fn extract_discovery_items(val: &Value) -> Vec<Value> {
+    let mut raw = Vec::new();
+    collect_raw_models(val, &mut raw);
+    let mut order: Vec<String> = Vec::new();
+    let mut merged: std::collections::HashMap<String, serde_json::Map<String, Value>> =
+        std::collections::HashMap::new();
+    for map in raw {
+        let Some(id) = map
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+        else {
+            continue;
+        };
+        if let Some(existing) = merged.get_mut(&id) {
+            for (key, value) in map {
+                let empty = existing
+                    .get(&key)
+                    .is_none_or(|v| v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty()));
+                if empty {
+                    existing.insert(key, value);
+                }
+            }
+        } else {
+            order.push(id.clone());
+            merged.insert(id, map);
+        }
+    }
+    order
+        .into_iter()
+        .filter_map(|id| {
+            merged
+                .remove(&id)
+                .map(|map| normalize_discovery_entry(id, &map))
+        })
+        .collect()
 }
 
 fn upstream_error_message(status: StatusCode, body: &str) -> String {
@@ -601,15 +853,7 @@ async fn opencode_discover_models(
         ));
     }
 
-    let normalized = base.trim_end_matches('/').to_string();
-    let mut candidates = Vec::new();
-    if normalized.ends_with("/v1") {
-        candidates.push(format!("{normalized}/models"));
-    } else {
-        candidates.push(format!("{normalized}/v1/models"));
-        candidates.push(format!("{normalized}/models"));
-    }
-
+    let candidates = discovery_candidates(base);
     let api_key = q.api_key.as_deref().unwrap_or("").trim();
     let mut last_error: Option<String> = None;
     let mut had_success_but_empty = false;
@@ -618,7 +862,7 @@ async fn opencode_discover_models(
         let mut req = state
             .http
             .get(url)
-            .timeout(std::time::Duration::from_secs(20))
+            .timeout(std::time::Duration::from_secs(12))
             .header("Accept", "application/json")
             .header("User-Agent", "AshCode");
         if !api_key.is_empty() {
@@ -638,9 +882,18 @@ async fn opencode_discover_models(
                 }
                 match serde_json::from_str::<Value>(&text) {
                     Ok(val) => {
-                        let models = extract_model_ids(&val);
-                        if !models.is_empty() {
-                            return Ok(Json(json!({ "models": models, "cached": false })));
+                        let items = extract_discovery_items(&val);
+                        if !items.is_empty() {
+                            let models: Vec<String> = items
+                                .iter()
+                                .filter_map(|item| item.get("id").and_then(Value::as_str))
+                                .map(str::to_string)
+                                .collect();
+                            return Ok(Json(json!({
+                                "models": models,
+                                "items": items,
+                                "cached": false
+                            })));
                         }
                         had_success_but_empty = true;
                     }
@@ -664,14 +917,14 @@ async fn opencode_discover_models(
     }
 
     if had_success_but_empty {
-        return Ok(Json(json!({ "models": [], "cached": false })));
+        return Ok(Json(json!({ "models": [], "items": [], "cached": false })));
     }
     if let Some(err) = last_error {
         // Use 400 instead of 502: Cloudflare replaces origin 502 bodies with its own
         // generic error page, hiding the actionable provider message from the UI.
         return Err(AppError::BadRequest(err));
     }
-    Ok(Json(json!({ "models": [], "cached": false })))
+    Ok(Json(json!({ "models": [], "items": [], "cached": false })))
 }
 
 async fn opencode_import_status(State(state): State<AppState>) -> Json<Value> {

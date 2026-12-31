@@ -52,6 +52,14 @@ export interface OpenCodeConfigSaveResponse extends OpenCodeConfigFile {
   restartRequired?: boolean
 }
 
+export interface DiscoveredModel {
+  id: string
+  name?: string
+  limit?: { context?: number; output?: number }
+  capabilities?: Record<string, unknown>
+  variants?: Array<Record<string, unknown>>
+}
+
 export interface OpenCodeRestartResponse {
   success: boolean
   message: string

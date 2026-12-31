@@ -9,20 +9,17 @@ import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { settingsApi } from '@/api/settings'
+import type { DiscoveredModel } from '@/api/types/settings'
 import { getOpenCodeApiErrorMessage } from '@/lib/opencode-errors'
 import { invalidateConfigCaches, invalidateProviderCaches } from '@/lib/queryInvalidation'
 import { useOpenCodeConfigFile } from '@/hooks/useOpenCodeConfigFile'
+import { buildProviderModels } from './customProviderModels'
 
 /** t86: opencode v2 custom-provider schema - `providers` (plural) section:
  *  { name, package: "aisdk:@ai-sdk/openai-compatible", settings: { baseURL, apiKey }, models } */
 interface ProviderSettingsV2 {
   baseURL?: string
   apiKey?: string
-  [key: string]: unknown
-}
-
-interface CustomModelEntry {
-  name?: string
   [key: string]: unknown
 }
 
@@ -54,11 +51,6 @@ const PRESETS: Array<{ id: string; label: string; baseUrl: string }> = [
 
 function slugify(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
-}
-
-function prettyModelName(id: string): string {
-  const tail = id.includes('/') ? id.slice(id.lastIndexOf('/') + 1) : id
-  return tail.replace(/[-_]+/g, ' ').trim() || id
 }
 
 function isValidBaseUrl(value: string): boolean {
@@ -96,6 +88,7 @@ export function CustomProviderDialog({ open, onOpenChange, editingId }: CustomPr
   const [discoverError, setDiscoverError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [existingModelCount, setExistingModelCount] = useState(0)
+  const [modelMeta, setModelMeta] = useState<Record<string, DiscoveredModel>>({})
 
   const initializedRef = useRef<string | null>(null)
   useEffect(() => {
@@ -119,6 +112,7 @@ export function CustomProviderDialog({ open, onOpenChange, editingId }: CustomPr
     setExistingKey(key)
     setApiKey('')
     setExistingModelCount(Object.keys(entry?.models ?? {}).length)
+    setModelMeta({})
     const existingModels = Object.keys(entry?.models ?? {}).sort()
     setDiscovered(existingModels)
     setSelected(new Set(existingModels))
@@ -149,7 +143,17 @@ export function CustomProviderDialog({ open, onOpenChange, editingId }: CustomPr
     try {
       const key = apiKey.trim() || existingKey || undefined
       const result = await settingsApi.discoverOpenCodeModels(baseUrl.trim(), key)
-      const models = result.models ?? []
+      const items = result.items?.length
+        ? result.items
+        : (result.models ?? []).map((id) => ({ id }))
+      const models = items.map((item) => item.id).filter(Boolean)
+      if (items.length > 0) {
+        setModelMeta((prev) => {
+          const next = { ...prev }
+          for (const item of items) next[item.id] = item
+          return next
+        })
+      }
       setDiscovered((prev) => Array.from(new Set([...prev, ...models])))
       if (editingId) {
         if (models.length === 0) {
@@ -244,14 +248,8 @@ export function CustomProviderDialog({ open, onOpenChange, editingId }: CustomPr
       } else if (!editingId) {
         delete entry.settings.apiKey
       }
-      // t86: models still selected keep their full previous metadata
-      // (limit/capabilities) - only brand-new selections get a fresh entry
-      const models: Record<string, CustomModelEntry> = {}
-      selected.forEach((m) => {
-        const prev = (entry.models ?? {})[m]
-        models[m] = prev && Object.keys(prev).length > 0 ? prev : { name: prettyModelName(m) }
-      })
-      entry.models = models
+      // Preserve previous model metadata and merge gateway metadata discovered above.
+      entry.models = buildProviderModels(selected, id.trim(), prevEntry.models ?? {}, modelMeta)
       content.providers = { ...providersMap, [id]: entry }
       await settingsApi.updateOpenCodeConfig({ content, expectedRevision: configFile.revision })
       invalidateConfigCaches(queryClient)
@@ -376,13 +374,14 @@ export function CustomProviderDialog({ open, onOpenChange, editingId }: CustomPr
                 variant="outline"
                 onClick={handleDiscover}
                 disabled={discovering || !baseUrl.trim() || !isValidBaseUrl(baseUrl.trim())}
+                aria-busy={discovering}
               >
                 {discovering ? (
                   <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
                 ) : (
                   <RefreshCw className="h-3.5 w-3.5 mr-1" />
                 )}
-                Discover
+                {discovering ? 'Discovering...' : 'Discover'}
               </Button>
             </div>
 

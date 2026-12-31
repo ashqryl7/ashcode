@@ -14,6 +14,7 @@ import type {
   InstallSkillResponse,
   OpenCodeDirectoryFileInfo,
   OpenCodeRestartResponse,
+  DiscoveredModel,
 } from './types/settings'
 import { API_BASE_URL } from '@/config'
 import { fetchWrapper } from './fetchWrapper'
@@ -77,7 +78,7 @@ export const settingsApi = {
     baseUrl: string,
     apiKey?: string,
     forceRefresh = false,
-  ): Promise<{ models: string[]; cached: boolean }> => {
+  ): Promise<{ models: string[]; items?: DiscoveredModel[]; cached: boolean }> => {
     const params: Record<string, string> = { baseUrl }
     if (apiKey) params.apiKey = apiKey
     if (forceRefresh) params.refresh = 'true'
