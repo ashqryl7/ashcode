@@ -74,10 +74,16 @@ export function buildProviderModels(
     const id = rawId.trim()
     if (!id) continue
     const { key, modelID } = normalizeModelRef(providerId, id)
+    const pid = providerId.trim()
     const prev = prevModels[key] ?? prevModels[id]
-    const meta = metaById[id] ?? metaById[key]
     const entry: CustomModelEntry =
       prev && typeof prev === 'object' && Object.keys(prev).length > 0 ? { ...prev } : {}
+    const savedModelID = typeof entry.modelID === 'string' ? entry.modelID : undefined
+    const meta =
+      metaById[id] ??
+      metaById[key] ??
+      (pid ? metaById[`${pid}/${key}`] : undefined) ??
+      (savedModelID ? metaById[savedModelID] : undefined)
 
     if (meta) {
       if (meta.name && !entry.name) entry.name = meta.name

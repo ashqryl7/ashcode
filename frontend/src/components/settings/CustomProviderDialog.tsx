@@ -13,7 +13,7 @@ import type { DiscoveredModel } from '@/api/types/settings'
 import { getOpenCodeApiErrorMessage } from '@/lib/opencode-errors'
 import { invalidateConfigCaches, invalidateProviderCaches } from '@/lib/queryInvalidation'
 import { useOpenCodeConfigFile } from '@/hooks/useOpenCodeConfigFile'
-import { buildProviderModels, type CustomModelEntry } from './customProviderModels'
+import { buildProviderModels, normalizeModelRef, type CustomModelEntry } from './customProviderModels'
 
 /** t86: opencode v2 custom-provider schema - `providers` (plural) section:
  *  { name, package: "aisdk:@ai-sdk/openai-compatible", settings: { baseURL, apiKey }, models } */
@@ -154,7 +154,19 @@ export function CustomProviderDialog({ open, onOpenChange, editingId }: CustomPr
           return next
         })
       }
-      setDiscovered((prev) => Array.from(new Set([...prev, ...models])))
+      setDiscovered((prev) => {
+        const providerId = id.trim()
+        const seen = new Set(prev.map((model) => normalizeModelRef(providerId, model).key))
+        const next = [...prev]
+        for (const model of models) {
+          const key = normalizeModelRef(providerId, model).key
+          if (!seen.has(key)) {
+            next.push(model)
+            seen.add(key)
+          }
+        }
+        return next
+      })
       if (editingId) {
         if (models.length === 0) {
           setDiscoverError('Endpoint returned no models. Add model IDs manually below.')
