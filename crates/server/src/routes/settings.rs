@@ -2087,4 +2087,3 @@ mod discovery_tests {
         );
     }
 }
-
