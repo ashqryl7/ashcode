@@ -68,6 +68,31 @@ describe('customProviderModels', () => {
     })
   })
 
+  it('finds gateway metadata for an existing bare picker key with a saved modelID', () => {
+    const models = buildProviderModels(
+      ['deepseek-ai/DeepSeek-V4.1-Flash-1214'],
+      'wandb',
+      {
+        'deepseek-ai/DeepSeek-V4.1-Flash-1214': {
+          name: 'DeepSeek',
+          modelID: 'wandb/deepseek-ai/DeepSeek-V4.1-Flash-1214',
+        },
+      },
+      {
+        'wandb/deepseek-ai/DeepSeek-V4.1-Flash-1214': {
+          id: 'wandb/deepseek-ai/DeepSeek-V4.1-Flash-1214',
+          limit: { context: 1048576, output: 1048576 },
+        },
+      },
+    )
+
+    expect(models['deepseek-ai/DeepSeek-V4.1-Flash-1214']).toEqual({
+      name: 'DeepSeek',
+      modelID: 'wandb/deepseek-ai/DeepSeek-V4.1-Flash-1214',
+      limit: { context: 1048576, output: 1048576 },
+    })
+  })
+
   it('adds a readable fallback name for manual model ids', () => {
     const models = buildProviderModels(['custom-model'], 'my-provider', {}, {})
     expect(models['custom-model']).toEqual({ name: 'custom model' })
