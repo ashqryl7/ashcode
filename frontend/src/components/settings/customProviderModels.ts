@@ -40,6 +40,32 @@ function variantKey(value: unknown): string {
   return JSON.stringify(value)
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function mergeCapabilities(
+  existing: Record<string, unknown> | undefined,
+  incoming: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  if (!incoming) return existing
+  const merged: Record<string, unknown> = isPlainObject(existing) ? { ...existing } : {}
+  for (const [key, value] of Object.entries(incoming)) {
+    if (merged[key] === undefined) {
+      merged[key] = value
+      continue
+    }
+    if (key === 'reasoning' && isPlainObject(merged[key]) && isPlainObject(value)) {
+      const reasoning: Record<string, unknown> = { ...(merged[key] as Record<string, unknown>) }
+      for (const [rKey, rValue] of Object.entries(value)) {
+        if (reasoning[rKey] === undefined) reasoning[rKey] = rValue
+      }
+      merged[key] = reasoning
+    }
+  }
+  return merged
+}
+
 function mergeVariants(
   existing: Array<Record<string, unknown>> | undefined,
   incoming: Array<Record<string, unknown>> | undefined,
@@ -88,7 +114,8 @@ export function buildProviderModels(
     if (meta) {
       if (meta.name && !entry.name) entry.name = meta.name
       if (meta.limit && !entry.limit) entry.limit = meta.limit
-      if (meta.capabilities && !entry.capabilities) entry.capabilities = meta.capabilities
+      const capabilities = mergeCapabilities(entry.capabilities, meta.capabilities)
+      if (capabilities) entry.capabilities = capabilities
       const variants = mergeVariants(entry.variants, meta.variants)
       if (variants?.length) entry.variants = variants
     }
